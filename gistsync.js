@@ -14,7 +14,16 @@ async function gh(path,opt={}){const c=cfg();const r=await fetch(API+path,{...op
 async function gistId(create){const c=cfg();if(c.id)return c.id;
   for(let page=1;page<=5;page++){const l=await gh(`/gists?per_page=100&page=${page}`);const g=l.find(x=>x.files&&x.files[FILE]);if(g){setCfg({...cfg(),id:g.id});return g.id}if(l.length<100)break}
   if(!create)return null;const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:DESC,public:false,files:{[FILE]:{content:'{}'}}})});setCfg({...cfg(),id:g.id});return g.id}
-async function readRemote(){const id=await gistId(false);if(!id)return null;const g=await gh('/gists/'+id);const f=g.files&&g.files[FILE];if(!f)return null;
+// Words known in Anki (one way: anki_to_trainer.py on the laptop writes this file each night, the app only reads it). The course asks LG_EXT whether
+// a word is known outside the app. A word counts until 2 days after Anki wants it reviewed (our choice), so a lapsed or neglected word is taught as usual.
+// Off unless switched on under Sync settings; the choice sits in the Gist too, so it holds on every device. Words are keyed by the course's notation without spaces.
+const ANKI='anki-words.json',AKEY='ja-anki',SETF='trainer-settings.json',SKEY='ja-settings';let SET=(()=>{try{return JSON.parse(localStorage.getItem(SKEY))||{}}catch(e){return {}}})();
+function setIn(f){if(!f)return;try{const d=JSON.parse(f.content);if((d.at||0)<=(SET.at||0))return;SET=d;localStorage.setItem(SKEY,JSON.stringify(d));if(typeof S!=='undefined'&&!cur)route()}catch(e){}}
+async function setAnki(v){const n={...SET,anki:v,at:Date.now()};await gh('/gists/'+await gistId(true),{method:'PATCH',body:JSON.stringify({files:{[SETF]:{content:JSON.stringify(n)}}})});SET=n;localStorage.setItem(SKEY,JSON.stringify(n));if(!cur)route()}
+let AW=(()=>{try{return JSON.parse(localStorage.getItem(AKEY))}catch(e){return null}})();
+async function ankiIn(f){if(!f)return;try{const d=JSON.parse(f.truncated?await (await fetch(f.raw_url,{cache:'no-store'})).text():f.content);if(!d||!d.w||d.at===AW?.at)return;AW=d;localStorage.setItem(AKEY,JSON.stringify(d));if(typeof S!=='undefined'&&!cur)route()}catch(e){}}
+window.LG_EXT=(w,m)=>{const x=SET.anki===true&&AW?.w?.[w.replace(/\s+/g,'')];return !!x&&x[1]+2*864e5>Date.now()&&lgSame(m,x[0])};
+async function readRemote(){const id=await gistId(false);if(!id)return null;const g=await gh('/gists/'+id);setIn(g.files?.[SETF]);await ankiIn(g.files?.[ANKI]);const f=g.files&&g.files[FILE];if(!f)return null;
   let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:'no-store'})).text();try{const d=JSON.parse(txt);return d&&d.state?d:null}catch(e){return null}}
 async function writeRemote(d){const id=await gistId(true);await gh('/gists/'+id,{method:'PATCH',body:JSON.stringify({files:{[FILE]:{content:JSON.stringify(d)}}})})}
 const on=()=>!!cfg().token;
@@ -70,6 +79,7 @@ function openDlg(){let d=document.getElementById('gjdlg');if(d)d.remove();const 
   <label style="display:block;margin:10px 0 4px">GitHub token</label>
   <input id="gjtok" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_… or ghp_…" style="width:100%;padding:8px;font:inherit" value="">
   <p class="note" style="margin-top:6px">Make one at github.com → Settings → Developer settings → Fine-grained tokens: "Account permissions → Gists: Read and write", nothing else. Paste it here once on each device.</p>
+  ${c.token?`<label style="display:flex;gap:10px;align-items:center;margin:14px 0 4px;cursor:pointer"><input type="checkbox" id="gjanki" ${SET.anki===true?'checked':''} style="width:20px;height:20px"> Skip words I already know in Anki</label>`:''}
   <p id="gjmsg" class="note" role="status"></p>
   <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn go" id="gjsave">${c.token?'Replace token':'Turn on sync'}</button>${c.token?'<button class="btn" id="gjnow">Sync now</button><button class="btn ghost" id="gjoff">Turn off on this device</button>':''}<button class="btn ghost" id="gjclose">Close</button></div></dialog>`);
   d=document.getElementById('gjdlg');d.showModal();const msg=x=>d.querySelector('#gjmsg').textContent=x;
@@ -78,6 +88,7 @@ function openDlg(){let d=document.getElementById('gjdlg');if(d)d.remove();const 
     const old=cfg();setCfg({token:t});msg('Checking the token…');
     try{await gh('/gists?per_page=1');await gistId(true);msg('Sync is on. Merging your progress…');await resync('setup');msg('Sync is on, and this device is up to date.');setTimeout(()=>{d.close();openDlg()},900)}
     catch(e){setCfg(old);msg(e.code==='bad token'?'GitHub rejected that token. Check you copied all of it.':e.code==='no gist access'?'That token can\'t use Gists: give it "Gists: Read and write".':'Couldn\'t reach GitHub. Are you online?')}};
+  const ak=d.querySelector('#gjanki');if(ak)ak.onchange=async()=>{const v=ak.checked;ak.disabled=true;try{await setAnki(v);msg(v?'On for all your devices.':'Off for all your devices.')}catch(e){ak.checked=!v;msg('Couldn\'t reach GitHub. Try again when you\'re online.')}ak.disabled=false};
   const now=d.querySelector('#gjnow');if(now)now.onclick=async()=>{msg('Syncing…');await resync('manual');msg(document.getElementById('sync').textContent)};
   const offb=d.querySelector('#gjoff');if(offb)offb.onclick=()=>{localStorage.removeItem(CFG_KEY);db_set(null);msg('Sync is off on this device. Your progress here is kept.');syncMsg('Sync is off: progress is saved on this device only.')}}
 // the engine's banner for the offline app: point at sync instead of copy/paste

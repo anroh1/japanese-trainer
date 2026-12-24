@@ -207,12 +207,12 @@ function lgVocab(spec){if(!spec||!spec.length)return;if(!STR.V)STR.V='Vocabulary
     const kp=[{n:'Word → meaning',t:`New words for <b>${Y.n}</b>. Learn these first: the lesson uses them. Tap a word to hear it.${table}`,noEx:1,list:table,items:W,cover:2,gi:g1,g:()=>g1(pick(W),0)},
       {n:'Meaning → word',t:`Now the other way: pick the Japanese for the meaning.${table}`,noEx:1,list:table,items:W,cover:1,gi:g2,g:()=>g2(pick(W))}];
     T.splice(y,0,{id:v.id,s:'V',n:v.n,pre:v.pre.slice(),enc:{},vocab:1,fo:v.f,chk:'You know every word in the list, both ways.',kp})}}
-// a word already known from another lesson counts as done
+// a word already known from another lesson counts as done; so does one known outside the app ('@ext': the optional hook LG_EXT, e.g. from Anki)
 const lgSame=(a,b)=>{const x=lgTk(a),y=new Set(lgTk(b));return x.length&&y.size?x.some(w=>y.has(w)):a===b};
 let LG_SRC=null;
 function lgSources(){if(LG_SRC)return LG_SRC;LG_SRC=new Map;for(const t of T)if(t.vocab||LG.wordLessons.test(t.id))for(const r of t.vocab?t.kp[0].items:t.kp.flatMap(k=>k.items||[]))if(Array.isArray(r)&&typeof r[1]==='string'){const k=r[0];if(!LG_SRC.has(k))LG_SRC.set(k,[]);LG_SRC.get(k).push([t.id,r[1]])}return LG_SRC}
 function lgKnown(id){const s=S.t[id];if(s&&(s.demoted||s.st==='failed'))return TOP[id].kp[0].items.map(()=>null);
-  return TOP[id].kp[0].items.map(([w,m0])=>{const x=(lgSources().get(w)||[]).find(([v,n])=>v!==id&&learned(v)&&!isDue(v)&&lgSame(m0,n));return x?x[0]:null})}
+  return TOP[id].kp[0].items.map(([w,m0])=>{const x=(lgSources().get(w)||[]).find(([v,n])=>v!==id&&learned(v)&&!isDue(v)&&lgSame(m0,n));return x?x[0]:typeof LG_EXT==='function'&&LG_EXT(w,m0)?'@ext':null})}
 // Practice hub areas
 const PHUB_SECS=[{k:'speak',n:'Speaking',ic:'🗣',d:'Say it aloud: quick changes, set phrases and, in the installed app, Talk.'},
  {k:'listen',n:'Listening',ic:'👂',d:'Hear kana, words, numbers and times, then pick or type what you heard.'},
