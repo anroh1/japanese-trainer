@@ -71,10 +71,12 @@ const VZ={};
 // questions (an open-ended generator) → 3. A 7-word vocabulary part gets 6 questions, not 2.
 const mb32=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296};
 const REQ_CACHE=new WeakMap;
+const VAR_CACHE=new WeakMap;
+function kpVar(k){kpReq({g:k.g});return VAR_CACHE.get(k.g)||0}   // how many different questions a plain part has (up to 60)
 function kpReq(k,cover){const it=k.items||(k.g&&k.g.items);if(it)return it.length*(k.cover??(k.g&&k.g.cover)??cover??2);if(k.need)return k.need;
   const key=k.g||k;if(REQ_CACHE.has(key))return REQ_CACHE.get(key);const r0=Math.random,sn=new Set;Math.random=mb32(7);
   try{for(let i=0;i<60;i++){try{sn.add(String(k.g().q))}catch(e){}}}finally{Math.random=r0}
-  const D=sn.size,v=D>=20?3:Math.min(6,Math.max(3,Math.ceil(D/2.5)));REQ_CACHE.set(key,v);return v}
+  const D=sn.size;VAR_CACHE.set(key,D);const v=D>=20?3:Math.min(6,Math.max(3,Math.ceil(D/2.5)));REQ_CACHE.set(key,v);return v}
 
 // Lesson size cap: split any topic whose best case (kpReq summed over its parts) is over `cap` into the fewest lessons
 // of ≤ cap, as evenly as possible, keeping parts in order. A single part over the cap is a lesson on its own; a coverage
