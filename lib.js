@@ -12,7 +12,7 @@ const inv=s=>s.replace(/./g,c=>c==='1'?'0':'1');
 const fF=hz=>hz>=1e6?`${+(hz/1e6).toFixed(4)} MHz`:hz>=1e3?`${+(hz/1e3).toFixed(4)} kHz`:`${+hz.toFixed(4)} Hz`;
 const grid=rows=>`<pre>${rows.map(([l,v])=>l.padEnd(7)+v.split('').join(' ')).join('\n')}</pre>`;
 
-const num=(q,ans,steps,o={})=>({q,kind:'dec',ans,steps,show:String(o.showAs??ans),...o});
+const num=(q,ans,steps,o={})=>({q,kind:'dec',ans,steps,show:String(o.showAs??(o.dp!=null&&!Number.isInteger(ans)?+(+ans).toFixed(o.dp):ans)),...o});
 const bits=(q,ans,steps,o={})=>({q,kind:'bin',ans,steps,show:ans,...o});
 const hexq=(q,ans,steps,o={})=>({q,kind:'hex',ans,steps,show:'0x'+ans,...o});
 const txt=(q,ans,steps,o={})=>({q,kind:'txt',ans,steps,show:ans,...o});
@@ -23,7 +23,9 @@ const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts,steps,show:parts.map(p=
 
 // Produced answers (lang.js lgProd): typed in the script or in romanised letters. Accents, vowel length and doubled letters are forgiven;
 // lgProd only makes such a question when no wrong option would then pass as the answer. Plain data only, so a paused task can be saved.
-const prodNat=s=>String(s??'').normalize('NFC').replace(/[\s?!.,।;:'"“”‘’()\-–—…\u200b-\u200d]/g,'');
+// Hindi's everyday spellings: यहां for यहाँ, खुश for ख़ुश (the dot on क ख ग ज फ and ँ/ं are interchangeable in ordinary writing; ड़ and ढ़ are different letters)
+const dvFold=s=>s.replace(/ँ/g,'ं').replace(/([कखगजफ])़/g,'$1').replace(/([ਖਗਜਫ])਼/g,'$1');
+const prodNat=s=>dvFold(String(s??'').normalize('NFC')).replace(/[\s?!.,।;:'"“”‘’()\-–—…\u200b-\u200d]/g,'');
 const prodL1=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/g,'').replace(/a+/g,'a').replace(/ee|ii/g,'i').replace(/oo|uu/g,'u').replace(/w/g,'v').replace(/f/g,'ph').replace(/z/g,'j').replace(/chh/g,'ch').replace(/([b-df-hj-np-tv-z])\1/g,'$1').replace(/iy(?=[aeiou])/g,'i').replace(/([au])y(?=[ie])/g,'$1');
 const prodLat=s=>String(s??'').trim().split(/\s+/).map(prodL1).join('');
 const prodIsLat=s=>/[a-z]/i.test(String(s??'').normalize('NFD'));
@@ -32,6 +34,9 @@ const prodRe=r=>'^'+String(r).trim().split(/\s+/).map(w=>w.normalize('NFD').repl
 // the short a that writing leaves out may be typed or not (aapane / āpṇe); used only when no wrong option differs by that alone (q.sk)
 const prodSk=s=>String(s??'').trim().split(/\s+/).map(w=>prodL1(w).replace(/(?<=[a-z])a(?=[a-z])/g,'')).join('');
 function prodOk(q,raw){const n=prodNat(raw);if(!n)return false;if(prodIsLat(raw)){const l=prodLat(raw);return q.res.some(r=>new RegExp(r).test(l))||!!q.sk&&q.sk.includes(prodSk(raw))}return q.nats.includes(n)}
+// a wrong answer over several gaps with some of it right: the typed words to fix
+function prodWrong(q,raw){const w=x=>String(x??'').trim().split(/\s+/),a=w(raw),b=w(q.ans),r=w(q.rom);if(b.length<2||a.length!==b.length||r.length!==b.length)return [];
+  const w1=a.filter((x,i)=>!(prodIsLat(x)?new RegExp(prodRe(r[i])).test(prodLat(x)):prodNat(x)===prodNat(b[i])));return w1.length<a.length?w1:[]}
 // a slip in the stem with every ending right (romanised only): worth one "check the spelling", not a miss
 function prodNear(q,raw){if(!prodIsLat(raw))return false;const w=s=>String(s).trim().split(/\s+/).map(prodL1),a=w(raw),b=w(q.rom);if(a.length!==b.length)return false;
   let d=0;for(let i=0;i<a.length;i++){if(a[i]===b[i])continue;if(b[i].length<4||a[i].slice(-2)!==b[i].slice(-2)||Math.abs(a[i].length-b[i].length)>1)return false;d++}return d===1}
@@ -39,14 +44,14 @@ function prodNear(q,raw){if(!prodIsLat(raw))return false;const w=s=>String(s).tr
 function ok1(q,raw){
   if(q.kind==='mcq')return raw!==''&&raw!=null&&Number(raw)===q.ans;
   if(q.kind==='txt'&&q.prod)return prodOk(q,raw);
-  if(q.kind==='txt'&&q.loose){const n=x=>String(x??'').normalize('NFC').replace(/[\s?!.,।'"\u200b-\u200d]/g,'');return !!n(raw)&&n(raw)===n(q.ans)}
+  if(q.kind==='txt'&&q.loose){const n=x=>String(x??'').normalize('NFC').replace(/[\s?!.,।'"\u200b-\u200d]/g,'');const m=n(q.ans).length>2?x=>dvFold(n(x)):n;return !!n(raw)&&[q.ans,...(q.alt||[])].some(a=>m(raw)===m(a))}
   if(q.kind==='txt'&&q.exact)return String(raw??'').trim().replace(/^["']|["']$/g,'')===String(q.ans);
   let s=String(raw??'').trim().replace(/(₂|₁₆|₁₀)$/,'').normalize('NFKC').replace(/[−–—]/g,'-').replace(/[\s_\u200b\u00a0]/g,'').replace(/(₂|₁₆|₁₀|\((2|16|10)\))$/,'').replace(/\.$/,'');
   if(!s)return false;
   if(q.kind==='bin'){s=s.replace(/^0b/i,'').replace(/b$/i,'');if(!/^[01]+$/.test(s))return false;return q.w?s===q.ans:parseInt(s,2)===parseInt(q.ans,2)}
   if(q.kind==='hex'){s=s.replace(/^0x/i,'').replace(/h$/i,'');if(!/^[0-9a-f]+$/i.test(s))return false;return parseInt(s,16)===parseInt(q.ans,16)}
   if(q.kind==='txt')return s.toUpperCase()===String(q.ans).replace(/\s/g,'').toUpperCase();
-  s=s.replace(/,/g,'');if(!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s))return false;const v=+s;
+  s=s.replace(/,/g,'').replace(/[×x*·]10\^?(?=[-+]?\d)/i,'e');if(!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s))return false;const v=+s;
   if(q.dp!=null)return Math.abs(v-q.ans)<=.5*10**-q.dp*(1+1e-6)+1e-12;
   return Math.abs(v-q.ans)<=(q.tol||0)*Math.abs(q.ans)+1e-9;
 }
