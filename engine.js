@@ -920,21 +920,18 @@ function drawMap(){sizeMap();const {P,W,H}=mapLayout();MAPDIM={W,H,P};paintMap()
   if(!CAM)fitCam();applyCam()}   // opens on the whole tree (the user, 30 Dec 2026)
 // too big to read when fitted (a long course on a phone): open where the learner is
 const hereCam=()=>focusCam(T.filter(x=>frontier(x.id)||isDue(x.id)).map(x=>x.id),Math.max(CAM.k,.9));
-// a skill's name is drawn once it comes near the screen: hundreds of names at once were most of the wait for the map
-let NOLB=[];
-function labels(){const {k,tx,ty}=CAM,m=150;if(k<NEARK)return;
-  NOLB=NOLB.filter(([p,g])=>{const x=p.x*k+tx,y=p.y*k+ty;if(x<-m||y<-m||x>innerWidth+m||y>innerHeight+m)return true;g.insertAdjacentHTML('beforeend',nameSvg(p));return false})}
-const nameSvg=p=>`<text x="${p.x}" y="${p.y-(p.lines.length-1)*6.5+4}" text-anchor="middle" class="nt">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?13:0}">${l}</tspan>`).join('')}</text>`;
-// Further out than NEARK the names inside would be too small, so names of a fixed size are laid over the map, as many as fit without touching: ready lessons first, then the biggest topics.
-// Split lessons and word lists share their topic's name there. More appear on the way in.
-const NEARK=.62;let FAR=null;
-function farNames(){const {k,tx,ty}=CAM,el=$('#mL');if(k>=NEARK){el.innerHTML='';$('#map').classList.remove('far');return}$('#map').classList.add('far');const P=MAPDIM.P;
-  if(!FAR){const G={};T.forEach((t,i)=>{const n=t.n.replace(/^Words for /,'').replace(/ \(\d+\/\d+\)$/,'').split(' · ')[0];(G[n]=G[n]||[]).push(t.id)});
-    FAR=Object.entries(G).map(([n,ids])=>{const x=ids.reduce((a,i)=>a+P[i].x,0)/ids.length,y=ids.reduce((a,i)=>a+P[i].y,0)/ids.length,d=i=>Math.hypot(P[i].x-x,P[i].y-y),at=P[ids.reduce((a,b)=>d(b)<d(a)?b:a)],l=wrapName(n);return {ids,x:at.x,y:at.y,l,w:Math.max(...l.map(v=>v.length))*3.3+5,h:l.length*6.5+3,c:Math.max(...ids.map(i=>CORE[i]))}})}
-  const r=$('#mapwrap').getBoundingClientRect(),on=[],F=FAR.map(f=>[f,(f.ids.some(i=>MAPN[TIX.get(i)]._k.startsWith('front'))?1e4:0)+f.ids.length*20+f.c]).sort((a,b)=>b[1]-a[1]);
-  for(const [f] of F){const x=f.x*k+tx,y=f.y*k+ty;if(x<-60||y<-40||x>r.width+60||y>r.height+40||on.some(o=>Math.abs(o.x-x)<o.f.w+f.w&&Math.abs(o.y-y)<o.f.h+f.h))continue;on.push({f,x,y})}
-  el.innerHTML=on.map(({f,x,y})=>`<text text-anchor="middle">${f.l.map((l,i)=>`<tspan x="${rnd2(x)}" y="${rnd2(y+4+(i-(f.l.length-1)/2)*13)}">${l}</tspan>`).join('')}</text>`).join('')}
-function applyCam(){labels();farNames();$('#cam').style.setProperty('--ew',clamp(CAM.k,.7,3)+'px');$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
+// A name always stays inside its own skill, at every zoom (the user, 31 Dec 2026: no names laid over the map by region).
+// Zoomed out, the whole map shrinks, so each name grows to fill its skill: --nz goes from 0 (normal size) to 1 (as big as fits, --nx).
+// It is drawn once it comes near the screen, and not while it would be under 2 px high: hundreds of names at once were most of the wait for the map.
+let NOLB=[],NCTX=null;
+function labels(){const {k,tx,ty}=CAM,m=150,z=Math.round(clamp((1.1-k)/.5,0,1)*10)/10,c=$('#cam').style;if(c.getPropertyValue('--nz')!==String(z))c.setProperty('--nz',z);
+  if(!NOLB.length)return;const w=innerWidth+m,h=innerHeight+m;
+  NOLB=NOLB.filter(([p,g])=>{const x=p.x*k+tx,y=p.y*k+ty;if(x<-m||y<-m||x>w||y>h)return true;const f=nameFit(p);if(10.5*k*(f.a+z*f.x)<2)return true;g.insertAdjacentHTML('beforeend',nameSvg(p,f));return false})}
+// how big a name can be with every corner of its text inside the oval: a = the normal size, x = how much more fits
+function nameFit(p){if(p.fit)return p.fit;NCTX=NCTX||document.createElement('canvas').getContext('2d');NCTX.font='700 10.5px "Hanken Grotesk",sans-serif';const n=p.lines.length;
+  const s=.95/Math.max(...p.lines.map((l,i)=>Math.hypot(NCTX.measureText(l).width/2/p.rx,(Math.abs(i-(n-1)/2)*12.4+4.2)/p.ry))),a=Math.min(1,s);return p.fit={a,x:Math.min(s,2)-a}}
+const nameSvg=(p,f)=>`<text x="${p.x}" y="${p.y}" text-anchor="middle" class="nt" style="--na:${rnd2(f.a)};--nx:${rnd2(f.x)}">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?1.18:rnd2(.36-(p.lines.length-1)*.59)}em">${l}</tspan>`).join('')}</text>`;
+function applyCam(){labels();$('#cam').style.setProperty('--ew',clamp(CAM.k,.7,3)+'px');$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
 const FT=64,FB=()=>($('.maplegend')?.offsetHeight||0)+16;
 const fitK=()=>{const r=$('#mapwrap').getBoundingClientRect();return clamp(Math.min(r.width/MAPDIM.W,(r.height-FT-FB())/MAPDIM.H),.03,1.4)};
 function fitCam(){const r=$('#mapwrap').getBoundingClientRect(),k=fitK();CAM={k,tx:(r.width-MAPDIM.W*k)/2,ty:FT+(r.height-FT-FB()-MAPDIM.H*k)/2}}
