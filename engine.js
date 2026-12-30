@@ -37,7 +37,7 @@ const isDue=(id,t=Date.now())=>learned(id)&&dueAt(id)<=t;
 // A topic marked rec:true (a problem sheet) is recommended: it isn't counted in its section, and only the newest one is listed.
 const SECT=MOD.sections?Object.fromEntries(Object.keys(STR).map((k,i)=>[k,i])):null;
 const secCount=k=>{const a=T.filter(t=>t.s===k&&!t.rec);return `${a.filter(t=>learned(t.id)).length} of ${a.length} done`};
-const frontier=id=>!learned(id)&&TOP[id].pre.every(learned);
+const frontier=id=>!learned(id)&&TOP[id].pre.every(learned)&&(stageOpen(STG[id])||begun(id));
 // Priority on screen (Math Academy calls it gravity, and so does the code): skills the learner aims at, set on the skill map. Lessons on the way to them are pulled forward: GRAV_RUN in a row, then one from
 // elsewhere, so the front stays broad. Prerequisites, reviews and the daily depth limit still apply. S.grav = {id: {on, at}}; at most GRAV_MAX, since prioritising
 // everything prioritises nothing (Roberts: two or three). A skill drops out once it is learned.
@@ -55,22 +55,28 @@ const gravTurn=()=>GRAV.size>0&&gravRun()<GRAV_RUN;
 function gravSort(les){if(!GRAV.size)return les;const P=les.filter(l=>GRAV.has(l.id)).sort((a,b)=>GRAV.get(b.id)-GRAV.get(a.id)),O=les.filter(l=>!GRAV.has(l.id)),out=[];let n=gravRun();
   while(P.length||O.length){if(P.length&&(n<GRAV_RUN||!O.length)){out.push(P.shift());n++}else{out.push(O.shift());n=0}}return out}
 //<balance>
+// Stages (MOD.stages = [{n:name},{n:name,t:[topic codes]}…], a topic in no list is in the first): a big course cut into courses that follow one another, as Math Academy's do. Nothing in a stage opens until every lesson
+// of the ones before has been learned, so all the strands reach a level before any goes on (the user, 31 Dec 2026). A lesson un-mastered later comes back on its own and shuts nothing, and one already started in a later stage still comes back. Reviews and quizzes run across all stages.
+const STAGES=MOD.stages||null,STL=stageSplit(T,STAGES),STG=Object.fromEntries(STL.flatMap((L,i)=>L.map(t=>[t.id,i])));
+let SBLK=null;const passed=id=>learned(id)||(typeof S!=='undefined'&&!!S.t[id]?.demoted);
+function stageOpen(k){if(!k)return true;if(SBLK&&STG[SBLK]<k&&!passed(SBLK))return false;for(let j=0;j<k;j++)for(const t of STL[j])if(!passed(t.id)){SBLK=t.id;return false}return true}
+const stageNow=()=>{let k=STL.length-1;while(!stageOpen(k))k--;return k};
 // Strand balance (language courses, whose strands are skills that grow side by side; an exam course's are units, a few lessons each. MOD.balance = how far ahead a strand may get, our choice). A strand's progress is the share of its own lessons
 // learned, leaving out word lessons (they count towards the lesson they serve) and shared groundwork (what most other strands' first lessons need,
 // i.e. the script). A lesson waits while its strand is more than BAL (or 1.5 lessons, in a short strand) ahead of the furthest-behind one, unless that strand needs the lesson for its own next one.
 const BAL=MOD.balance??(MOD.lang?.1:0);
 const strandOf=id=>TOP[id].vocab?TOP[TOP[id].fo].s:TOP[id].s;
 const ancOf=(id,ok=()=>true)=>{const o=new Set,q=[id];while(q.length)for(const p of TOP[q.pop()].pre)if(!o.has(p)&&ok(p)){o.add(p);q.push(p)}return o};
-const BSTR=BAL?(()=>{const ks=[...new Set(T.filter(t=>!t.vocab).map(t=>t.s))],first=ks.map(k=>ancOf(T.find(t=>t.s===k&&!t.vocab).id));
-  return Object.fromEntries(ks.map(k=>[k,T.filter(t=>t.s===k&&!t.vocab&&first.filter(a=>a.has(t.id)).length<=(ks.length-1)/2).map(t=>t.id)]))})():{};
-const strandProg=()=>Object.fromEntries(Object.entries(BSTR).filter(([,v])=>v.length).map(([k,v])=>[k,v.filter(learned).length/v.length]));
+const BSTRS=STL.map((_,g)=>BAL?(()=>{const ks=[...new Set(T.filter(t=>!t.vocab).map(t=>t.s))],first=ks.map(k=>ancOf(T.find(t=>t.s===k&&!t.vocab).id));
+  return Object.fromEntries(ks.map(k=>[k,T.filter(t=>t.s===k&&!t.vocab&&first.filter(a=>a.has(t.id)).length<=(ks.length-1)/2&&STG[t.id]===g).map(t=>t.id)]))})():{});   // in a course with stages, each stage is balanced on its own
+const strandProg=()=>Object.fromEntries(Object.entries(BSTRS[stageNow()]).filter(([,v])=>v.length).map(([k,v])=>[k,v.filter(learned).length/v.length]));
 const begun=id=>typeof S!=='undefined'&&!!S.t[id]&&(S.t[id].st==='failed'||!!S.t[id].demoted);   // failed or un-mastered: it comes back whatever the balance
 const VBEF=(()=>{const o={},by={};for(const t of T)if(t.vocab){const l=by[t.fo]=by[t.fo]||[];o[t.id]=l.slice();l.push(t.id)}return o})();   // each word lesson's earlier ones in the same group
 // sets of lessons as bits, one per place in T: joining and counting them costs next to nothing
 const TIX=new Map(T.map((t,i)=>[t.id,i])),BW=(T.length>>5)+1,bitOr=(a,b)=>{for(let i=0;i<BW;i++)a[i]|=b[i]},pop32=v=>{v-=v>>>1&0x55555555;v=(v&0x33333333)+(v>>>2&0x33333333);return Math.imul(v+(v>>>4)&0x0f0f0f0f,0x01010101)>>>24};
 const bitN=(a,m)=>{let n=0;for(let i=0;i<BW;i++)n+=pop32(m?a[i]&m[i]:a[i]);return n},bitSet=ids=>{const b=new Int32Array(BW);for(const id of ids){const i=TIX.get(id);b[i>>5]|=1<<(i&31)}return b};
-const BMASK=Object.fromEntries(Object.entries(BSTR).map(([k,v])=>[k,bitSet(v)]));
-function heldBack(){const held=new Set;if(!BAL)return held;const P=strandProg(),V=Object.values(P);if(!V.length)return held;const min=Math.min(...V),un=p=>!learned(p),need=new Int32Array(BW),memo={};
+const BMASKS=BSTRS.map(B=>Object.fromEntries(Object.entries(B).map(([k,v])=>[k,bitSet(v)])));
+function heldBack(){const held=new Set;if(!BAL)return held;const BSTR=BSTRS[stageNow()],BMASK=BMASKS[stageNow()],P=strandProg(),V=Object.values(P);if(!V.length)return held;const min=Math.min(...V),un=p=>!learned(p),need=new Int32Array(BW),memo={};
   // what a lesson still needs: everything unlearned under it, plus the numbered word lessons that come before those
   const under=id=>{let b=memo[id];if(b)return b;b=memo[id]=bitSet([id]);const t=TOP[id];for(const p of t.pre)if(un(p))bitOr(b,under(p));if(t.vocab)for(const p of VBEF[id])if(un(p))bitOr(b,under(p));return b};
   // the furthest-behind strand's next lesson: of those it could go for, the one that pushes the other strands ahead least
@@ -314,8 +320,8 @@ const addD=(t,n)=>{const d=new Date(t);d.setDate(d.getDate()+n);return d.getTime
 function xpDays(){return Object.fromEntries(Object.entries(S.dx||{}).map(([k,v])=>[k,v[0]]))}
 // course card on Learn: the first press lists the sections, the second (or pressing a section) opens the Course page, as on Math Academy
 let CSIDE=false,CUNIT=null;
-const secList=()=>`<ol class="csec">${Object.keys(STR).map(k=>{const ts=T.filter(t=>t.s===k),n=ts.filter(t=>learned(t.id)).length;return ts.length?`<li><button data-a="csec" data-s="${k}"><span class="cs1"><span>${STR[k]}</span><span class="uc">${n}/${ts.length}</span></span><span class="ubar"><i style="width:${n/ts.length*100}%"></i></span></button></li>`:''}).join('')}</ol>`;
-function sideHTML(){const m=xpDays(),today=mid(Date.now()),n=T.filter(x=>learned(x.id)).length,pct=Math.round(n/T.length*100),d=EXAM-Date.now();
+const secList=(g=stageNow())=>`<ol class="csec">${Object.keys(STR).map(k=>{const ts=STL[g].filter(t=>t.s===k),n=ts.filter(t=>learned(t.id)).length;return ts.length?`<li><button data-a="csec" data-s="${secKey(k,g)}"><span class="cs1"><span>${STR[k]}</span><span class="uc">${n}/${ts.length}</span></span><span class="ubar"><i style="width:${n/ts.length*100}%"></i></span></button></li>`:''}).join('')}</ol>`;
+function sideHTML(){const G=stageNow(),m=xpDays(),today=mid(Date.now()),n=STL[G].filter(x=>learned(x.id)).length,pct=Math.floor(n/STL[G].length*100),d=EXAM-Date.now();
   let cs=0;for(let t=today;m[dk(t)];t=addD(t,-1))cs++;if(!cs)for(let t=addD(today,-1);m[dk(t)];t=addD(t,-1))cs++;
   const first=Math.min(today,...Object.keys(m).map(dayT));let ls=0,run=0;for(let t=first;t<=today;t=addD(t,1)){run=m[dk(t)]?run+1:0;ls=Math.max(ls,run)}
   const vals=Object.values(m).filter(Boolean),avg=vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length):0;
@@ -323,7 +329,7 @@ function sideHTML(){const m=xpDays(),today=mid(Date.now()),n=T.filter(x=>learned
   let heat='';for(let w=0;w<7;w++){heat+='<div class="hw">';for(let r=0;r<7;r++){const t=addD(start,w*7+r),x=m[dk(t)]||0,fut=t>today,ex=!NOEX&&dk(t)===dk(EXAM);heat+=`<i class="h${fut?'f':lv(x)}${ex?' hx':''}" title="${fmtD('day',t)}: ${x} XP${ex?` (${WHAT.toLowerCase()} day)`:''}"></i>`}heat+='</div>'}
   const months=[];for(let w=0;w<7;w++){const t=addD(start,w*7),lab=fmtD('mon',t);months.push(w===0||new Date(t).getDate()<=7?lab:'')}
   const tx=m[dk(today)]||0,wk=[0,1,2,3,4,5,6].map(i=>m[dk(addD(mon,i))]||0),wt=wk.reduce((a,b)=>a+b,0),wmax=Math.max(GOAL,...wk);
-  return `<div class="scard"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start;margin:0">${MOD.noCourse?'<div class="cbtn">':`<button class="cbtn" data-a="cside" aria-expanded="${CSIDE}">`}<b class="ctitle">${MOD.ctitle}</b><span class="note" style="margin-top:6px">${NOEX?(MOD.pace||'Self-paced, no deadline'):`${WHAT} on <b>${examWhen()}</b>${d>0?` · in ${Math.floor(d/DAY)} d ${Math.floor(d%DAY/HR)} h`:''}`}</span><span class="note">${n} of ${T.length} topics mastered</span>${MOD.noCourse?'</div>':'</button>'}<a class="pct" href="#map" title="Open the knowledge graph" aria-label="${pct}% mastered: open the knowledge graph">${pct}%</a></div>${CSIDE&&!MOD.noCourse?secList():''}</div>
+  return `<div class="scard"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start;margin:0">${MOD.noCourse?'<div class="cbtn">':`<button class="cbtn" data-a="cside" aria-expanded="${CSIDE}">`}<b class="ctitle">${STAGES?STAGES[G].n.toUpperCase():MOD.ctitle}</b><span class="note" style="margin-top:6px">${NOEX?(MOD.pace||'Self-paced, no deadline'):`${WHAT} on <b>${examWhen()}</b>${d>0?` · in ${Math.floor(d/DAY)} d ${Math.floor(d%DAY/HR)} h`:''}`}</span><span class="note">${n} of ${STL[G].length} topics mastered</span>${MOD.noCourse?'</div>':'</button>'}<a class="pct" href="#map" title="Open the knowledge graph" aria-label="${pct}% mastered: open the knowledge graph">${pct}%</a></div>${CSIDE&&!MOD.noCourse?secList():''}</div>
   <div class="scard"><b>Activity</b><div class="act4"><div><b>${cs}</b><span>Current streak</span></div><div><b>${ls}</b><span>Longest streak</span></div><div><b>${avg}</b><span>Avg daily XP</span></div></div>
     <div class="heatwrap"><div class="hm">${months.map(x=>`<span>${x}</span>`).join('')}</div><div class="heat" role="img" aria-label="Daily XP over the last six weeks">${heat}</div><div class="hl">Less <i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</div></div></div>
   <div class="scard center"><span class="cap">Total earned</span><b class="big">${S.xp} XP</b></div>
@@ -391,9 +397,10 @@ function renderNext(){if(!cur&&autoWords())save();header();const run=!!cur;$('#v
   setH($('#next'),h);setH($('#hist'),histHTML())}
 // ---------- Course page ----------
 function renderCourse(){setH($('#course'),courseHTML());const o=CUNIT||Object.keys(STR).find(k=>T.some(t=>t.s===k&&!learned(t.id)));document.querySelectorAll('#course .unit').forEach(d=>{d.open=d.dataset.s===o})}
-function courseHTML(){const keys=Object.keys(STR);return `<h2>Course</h2><p class="note">${T.filter(x=>learned(x.id)).length} of ${T.length} topics mastered</p>`+keys.map((k,ui)=>{const ts=T.filter(t=>t.s===k),n=ts.filter(t=>learned(t.id)).length;
-    return `<details class="unit" data-s="${k}"><summary><span class="un">${ui+1}.</span><span class="ut">${STR[k]}</span><span class="ubar"><i style="width:${n/ts.length*100}%"></i></span><span class="uc">${n}/${ts.length} topics</span></summary><ol class="topics">${ts.map((t,ti)=>{const s=S.t[t.id],c=learned(t.id)?(isDue(t.id)?'due':'full'):s?.st==='failed'?'half':frontier(t.id)?'open':'';
-      return `<li><button class="topic" data-a="prev" data-id="${t.id}"><span class="dot ${c}" aria-hidden="true"></span><span class="tn">${ui+1}.${ti+1}.</span><span>${t.n}</span><span class="ts">${t.rec&&!learned(t.id)?'recommended · ':''}${c==='full'?'mastered':c==='due'?'review due':c==='half'?'paused':c==='open'?'ready':'locked'}</span></button></li>`}).join('')}</ol></details>`}).join('')+
+const secKey=(k,g)=>g?k+'.'+g:k;
+function courseHTML(){const keys=Object.keys(STR),got=L=>`<p class="note">${L.filter(x=>learned(x.id)).length} of ${L.length} topics mastered</p>`;return `<h2>Course</h2>`+STL.map((L,g)=>(STAGES?`<h3 class="sec">${STAGES[g].n}</h3>`:'')+got(L)+keys.filter(k=>L.some(t=>t.s===k)||!STAGES).map((k,ui)=>{const ts=L.filter(t=>t.s===k),n=ts.filter(t=>learned(t.id)).length;
+    return `<details class="unit" data-s="${secKey(k,g)}"><summary><span class="un">${ui+1}.</span><span class="ut">${STR[k]}</span><span class="ubar"><i style="width:${n/ts.length*100}%"></i></span><span class="uc">${n}/${ts.length} topics</span></summary><ol class="topics">${ts.map((t,ti)=>{const s=S.t[t.id],c=learned(t.id)?(isDue(t.id)?'due':'full'):s?.st==='failed'?'half':frontier(t.id)?'open':'';
+      return `<li><button class="topic" data-a="prev" data-id="${t.id}"><span class="dot ${c}" aria-hidden="true"></span><span class="tn">${ui+1}.${ti+1}.</span><span>${t.n}</span><span class="ts">${t.rec&&!learned(t.id)?'recommended · ':''}${c==='full'?'mastered':c==='due'?'review due':c==='half'?'paused':c==='open'?'ready':'locked'}</span></button></li>`}).join('')}</ol></details>`}).join('')).join('')+
     `<div class="legend" style="margin-top:14px"><span><span class="dot full"></span> mastered</span><span><span class="dot due"></span> review due</span><span><span class="dot open"></span> ready to learn</span><span><span class="dot half"></span> paused</span><span><span class="dot"></span> locked</span></div>`+flagList()}
 function flagList(){const fl=(S.flags||[]).filter(f=>!f.undone&&f.t>Date.now()-7*864e5).slice().reverse();if(!fl.length)return '';
   return `<h3 style="margin-top:22px">Flagged answers</h3><p class="note">Claude checks these when you next ask about your trainer. Remove any you flagged by mistake.</p><ul class="flags">${fl.map(f=>`<li><div><b>${esc(f.topic||f.id)}</b> · ${new Date(f.t).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'})}<div class="note">${esc((f.q||'').slice(0,160))}${(f.q||'').length>160?'…':''}<br>Yours: <span class="m">${esc(f.a||'(blank)')}</span> · Trainer: <span class="m">${esc(f.ans||'')}</span></div></div><button class="btn ghost" data-a="unflag" data-ft="${f.t}">Remove flag</button></li>`).join('')}</ul>`}
@@ -881,9 +888,10 @@ let shownAt=0;document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.targ
 
 // ---------- map ----------
 // ---------- skill map: layered knowledge graph (Math Academy style), pan & zoom ----------
-let CAM=null,SEL=null,MAPDIM=null,LAYOUT=null;
+let CAM=null,SEL=null,MAPDIM=null,LAYOUT=null,MG=null;   // MG = the stage on screen
+const mapT=()=>STL[MG??(MG=stageNow())];
 // positions: from the build when they fit this course (lib.js mapGrid), else worked out here
-function mapLayout(){if(LAYOUT)return LAYOUT;const g=MAPX&&MAPX.r&&MAPX.k===mapKey(T)?MAPX:mapGrid(T,STR),P={};
+function mapLayout(){if(LAYOUT)return LAYOUT;const T=mapT(),g=MAPX&&MAPX.r===2&&MAPX.k[MG]===mapKey(T)?Object.fromEntries(['w','h','x','y','m','l'].map(k=>[k,MAPX[k][MG]])):mapGrid(T,STR),P={};
   T.forEach((t,i)=>P[t.id]={...mapBox(t),x:g.x[i],y:g.y[i]});return LAYOUT={P,g,W:g.w,H:g.h}}
 const ancestors=id=>{const o=new Set,st=[id];while(st.length)for(const p of TOP[st.pop()].pre)if(!o.has(p)){o.add(p);st.push(p)}return o};
 function sizeMap(){const wr=$('#mapwrap'),h=$('header').getBoundingClientRect().height;wr.style.height=Math.max(380,innerHeight-h)+'px'}
@@ -891,23 +899,24 @@ const nodeState=id=>learned(id)?(isDue(id)?'due':'mast'):S.t[id]?.st==='failed'?
 // The drawing is made once: every skill is an element whose colour follows its state, and all plain arrows are one shape (hundreds of separate ones were most of the wait).
 // Marked arrows, a chosen skill's chain and the way to a priority, are a second shape on top.
 const rnd2=x=>Math.round(x*100)/100;let MAPN=[],EDGES=null,NEAR=null;
-// from the top of one skill up into the bottom of the next
-const edgeD=(a,b,w)=>{const x1=a.x,y1=a.y-a.ry,x2=b.x,y2=b.y+b.ry+2,dy=(y1-y2)*.5,k=.875*w,r=rnd2;
+// from the top of one skill up into the bottom of the next; straight across between parts of a topic on one line
+const edgeD=(a,b,w)=>{if(Math.abs(a.y-b.y)<.5&&a.x<b.x){const r=rnd2,x=b.x-b.rx-1,k=.6*w;return [`M${r(a.x+a.rx)} ${r(a.y)}L${r(x)} ${r(b.y)}`,`M${r(x-7*k)} ${r(b.y-4*k)}L${r(x)} ${r(b.y)}L${r(x-7*k)} ${r(b.y+4*k)}z`]}
+  const x1=a.x,y1=a.y-a.ry,x2=b.x,y2=b.y+b.ry+2,dy=(y1-y2)*.5,k=.875*w,r=rnd2;
   return [`M${r(x1)} ${r(y1)}C${r(x1)} ${r(y1-dy)} ${r(x2)} ${r(y2+dy)} ${r(x2)} ${r(y2)}`,`M${r(x2-4*k)} ${r(y2+7*k)}L${r(x2)} ${r(y2-k)}L${r(x2+4*k)} ${r(y2+7*k)}z`]};
 const edgeSh=(E,c,w,o)=>E.length?`<g opacity="${o}"><path d="${E.map(e=>e[0]).join('')}" fill="none" stroke="var(${c})" style="stroke-width:${w>2?'calc(var(--ew)*1.7)':'var(--ew)'}" vector-effect="non-scaling-stroke"/><path d="${E.map(e=>e[1]).join('')}" fill="var(${c})"/></g>`:'';
 // the next n skills of the drawing; false once all are there
-function mapStep(n){const {P}=mapLayout();if(!$('#mN'))$('#cam').innerHTML='<g id="mE"></g><g id="mR"></g><g id="mN"></g>';const i=MAPN.length;if(i>=T.length)return false;
+function mapStep(n){const {P}=mapLayout(),T=mapT();if(!$('#mN'))$('#cam').innerHTML='<g id="mE"></g><g id="mR"></g><g id="mN"></g>';const i=MAPN.length;if(i>=T.length)return false;
   $('#mN').insertAdjacentHTML('beforeend',T.slice(i,i+n).map(t=>{const p=P[t.id];return `<g class="n" tabindex="0" role="button" data-id="${t.id}"><ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx}" ry="${p.ry}" class="nb"/></g>`}).join(''));
   const g=$('#mN').children;for(let j=i;j<g.length;j++){MAPN.push(g[j]);NOLB.push([P[T[j].id],g[j]])}return true}
 // Every link at once can't be read, so the map shows at most two into each skill (mapGrid's m and l).
 // NEAR is what a skill builds on directly: links that a chain of others already makes are left out. A chosen skill shows those; its panel lists everything.
-function mapLinks(P,g){if(EDGES)return;const A=[];NEAR=[];EDGES=[];
+function mapLinks(P,g){if(EDGES)return;const A=[],M=mapT();NEAR=[];EDGES=[];
   T.forEach((t,i)=>{const b=A[i]=new Int32Array(BW),via=new Int32Array(BW);for(const p of t.pre){const j=TIX.get(p);bitOr(via,A[j]);bitOr(b,A[j]);b[j>>5]|=1<<(j&31)}
-    for(const p of t.pre){const j=TIX.get(p);if(!(via[j>>5]>>>(j&31)&1))NEAR.push([p,t.id])}
-    for(const j of [g.m[i],g.l[i]])if(j>=0)EDGES.push([T[j].id,t.id,edgeD(P[T[j].id],P[t.id],1)])})}
+    for(const p of t.pre){const j=TIX.get(p);if(!(via[j>>5]>>>(j&31)&1)&&P[p]&&P[t.id])NEAR.push([p,t.id])}});
+  M.forEach((t,i)=>{for(const j of [g.m[i],g.l[i]])if(j>=0)EDGES.push([M[j].id,t.id,edgeD(P[M[j].id],P[t.id],1)])})}
 // colours, arrows and rings for how things stand now; done in the background too, while the map is hidden
-function paintMap(){const {P,g}=mapLayout();mapStep(T.length);
-  setGrav();const gs=new Set(gravOn());
+function paintMap(){const {P,g}=mapLayout(),T=mapT();mapStep(T.length);stageTabs();
+  setGrav();const gs=new Set(gravOn().filter(id=>P[id]));
   const up=SEL?ancestors(SEL):new Set,dn=SEL?desc(SEL):new Set,inCh=id=>!SEL||id===SEL||up.has(id)||dn.has(id);
   mapLinks(P,g);
   const B=(SEL?NEAR.filter(([p,t])=>p===SEL||t===SEL):gs.size?NEAR.filter(([p,t])=>GRAV.has(t)&&GRAV.has(p)&&!learned(t)):[]).map(([p,t])=>edgeD(P[p],P[t],2.2)),A=EDGES.map(e=>e[2]);
@@ -916,10 +925,13 @@ function paintMap(){const {P,g}=mapLayout();mapStep(T.length);
     [...gs].map(id=>{const p=P[id];return `<ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx+11}" ry="${p.ry+11}" fill="none" stroke="var(--hi)" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>`}).join(''));
   T.forEach((t,i)=>{const st=nodeState(t.id),g=MAPN[i],o=inCh(t.id)?1:.22,l=`${t.n}: ${{mast:'mastered',due:'mastered, review due',front:'ready to learn',fail:'paused',lock:'locked'}[st]}${gs.has(t.id)?', priority':''}`,k=st+o+l;
     if(g._k===k)return;g._k=k;g.setAttribute('class','n '+st);g.setAttribute('aria-label',l);g.setAttribute('opacity',o)})}
+// a course in stages shows one at a time
+function stageTabs(){const e=$('#mapst');if(!STAGES||!e)return;e.hidden=false;setH(e,STAGES.map((s,i)=>`<button class="btn ${i===MG?'go':'ghost'}" data-m="stage" data-g="${i}" aria-pressed="${i===MG}">${s.n}</button>`).join(''))}
+function showStage(g){if(g===MG)return;MG=g;SEL=CAM=LAYOUT=EDGES=NEAR=null;MAPN=[];NOLB=[];$('#cam').innerHTML='';$('#node').hidden=true;drawMap()}
 function drawMap(){sizeMap();const {P,W,H}=mapLayout();MAPDIM={W,H,P};paintMap();
   if(!CAM)fitCam();applyCam()}   // opens on the whole tree (the user, 30 Dec 2026)
 // too big to read when fitted (a long course on a phone): open where the learner is
-const hereCam=()=>focusCam(T.filter(x=>frontier(x.id)||isDue(x.id)).map(x=>x.id),Math.max(CAM.k,.9));
+const hereCam=()=>focusCam(mapT().filter(x=>frontier(x.id)||isDue(x.id)).map(x=>x.id),Math.max(CAM.k,.9));
 // A name always stays inside its own skill, at every zoom (the user, 31 Dec 2026: no names laid over the map by region).
 // Zoomed out, the whole map shrinks, so each name grows to fill its skill: --nz goes from 0 (normal size) to 1 (as big as fits, --nx).
 // It is drawn once it comes near the screen, and not while it would be under 2 px high: hundreds of names at once were most of the wait for the map.
@@ -932,7 +944,7 @@ function nameFit(p){if(p.fit)return p.fit;NCTX=NCTX||document.createElement('can
   const s=.95/Math.max(...p.lines.map((l,i)=>Math.hypot(NCTX.measureText(l).width/2/p.rx,(Math.abs(i-(n-1)/2)*12.4+4.2)/p.ry))),a=Math.min(1,s);return p.fit={a,x:Math.min(s,2)-a}}
 const nameSvg=(p,f)=>`<text x="${p.x}" y="${p.y}" text-anchor="middle" class="nt" style="--na:${rnd2(f.a)};--nx:${rnd2(f.x)}">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?1.18:rnd2(.36-(p.lines.length-1)*.59)}em">${l}</tspan>`).join('')}</text>`;
 function applyCam(){labels();$('#cam').style.setProperty('--ew',clamp(CAM.k,.7,3)+'px');$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
-const FT=64,FB=()=>($('.maplegend')?.offsetHeight||0)+16;
+const FT=STAGES?116:64,FB=()=>($('.maplegend')?.offsetHeight||0)+16;
 const fitK=()=>{const r=$('#mapwrap').getBoundingClientRect();return clamp(Math.min(r.width/MAPDIM.W,(r.height-FT-FB())/MAPDIM.H),.03,1.4)};
 function fitCam(){const r=$('#mapwrap').getBoundingClientRect(),k=fitK();CAM={k,tx:(r.width-MAPDIM.W*k)/2,ty:FT+(r.height-FT-FB()-MAPDIM.H*k)/2}}
 function focusCam(ids,k){const r=$('#mapwrap').getBoundingClientRect(),P=MAPDIM.P;if(!ids.length){fitCam();return}
@@ -945,11 +957,11 @@ function selectNode(id){SEL=id;drawMap();const pn=$('#node');if(!id){pn.hidden=t
   const r=$('#mapwrap').getBoundingClientRect(),p=MAPDIM.P[id],wide=r.width>700,pw=wide?400:0,ph=wide?0:r.height*.55;
   if(CAM.k<.7){CAM.k=.9}const sx=CAM.tx+p.x*CAM.k,sy=CAM.ty+p.y*CAM.k;
   if(sx<40||sx>r.width-pw-40||sy<80||sy>r.height-ph-40||CAM.k===.9){CAM.tx=(r.width-pw)/2-p.x*CAM.k;CAM.ty=(r.height-ph)/2-p.y*CAM.k}applyCam()}
-function nodePanel(id){const t=TOP[id],s=S.t[id],L1=learned(id);$('#node').innerHTML=`<div class="top row" style="justify-content:space-between"><span class="note">${STR[t.s]} · ${L1?`mastered · memory ${Math.round(memNow(id)*100)}% · reps ${s.rep.toFixed(1)}`:frontier(id)?(HELD.has(id)?(failedToday().includes(id)||tooDeep().includes(id)?'back tomorrow':'waiting for your other strands'):'ready to learn'):S.t[id]?.st==='failed'?'paused, retry after a break':'locked'}${gravOn().includes(id)?(n=>` · ${n} lesson${n===1?'':'s'} to go`)([...wayTo(id)].filter(x=>!learned(x)).length):''}</span><button class="btn ghost" data-m="close" aria-label="Close panel" style="min-height:36px;padding:2px 12px">×</button></div><h3 style="margin:.2em 0 .4em">${t.n}</h3><p><b>Builds on:</b> ${t.pre.map(p=>TOP[p].n).join(', ')||'nothing, it\'s a foundation'}.<br><b>Unlocks:</b> ${(KIDS[id]||[]).map(k=>TOP[k].n).join(', ')||'nothing yet, it\'s at the top'}.</p>${t.chk?`<p><b>Mastered when:</b> ${t.chk}</p>`:''}<p class="note">Parts: ${t.kp.map(k=>k.n).join(' · ')}${Object.keys(FLOW[id]).length?`. Passing it also credits: ${Object.entries(FLOW[id]).map(([e,w])=>`${TOP[e].n} (${Math.round(w*100)}%)`).join(', ')}`:''}.</p><div class="row"><button class="btn ghost" data-a="prev" data-id="${id}">Preview lesson</button>${frontier(id)&&!HELD.has(id)&&!quizDue()?`<button class="btn go" data-a="learnit" data-id="${id}">Learn it now</button>`:''}${L1&&!quizDue()?`<button class="btn ghost" data-a="revit" data-id="${id}">Review now</button>`:''}${L1?'':gravBtn(id)}</div>${ext('node',id)}`}
+function nodePanel(id){const t=TOP[id],s=S.t[id],L1=learned(id);$('#node').innerHTML=`<div class="top row" style="justify-content:space-between"><span class="note">${STR[t.s]} · ${L1?`mastered · memory ${Math.round(memNow(id)*100)}% · reps ${s.rep.toFixed(1)}`:frontier(id)?(HELD.has(id)?(failedToday().includes(id)||tooDeep().includes(id)?'back tomorrow':'waiting for your other strands'):'ready to learn'):S.t[id]?.st==='failed'?'paused, retry after a break':stageOpen(STG[id])?'locked':'opens after '+STAGES[STG[id]-1].n}${gravOn().includes(id)?(n=>` · ${n} lesson${n===1?'':'s'} to go`)([...wayTo(id)].filter(x=>!learned(x)).length):''}</span><button class="btn ghost" data-m="close" aria-label="Close panel" style="min-height:36px;padding:2px 12px">×</button></div><h3 style="margin:.2em 0 .4em">${t.n}</h3><p><b>Builds on:</b> ${t.pre.map(p=>TOP[p].n).join(', ')||'nothing, it\'s a foundation'}.<br><b>Unlocks:</b> ${(KIDS[id]||[]).map(k=>TOP[k].n).join(', ')||'nothing yet, it\'s at the top'}.</p>${t.chk?`<p><b>Mastered when:</b> ${t.chk}</p>`:''}<p class="note">Parts: ${t.kp.map(k=>k.n).join(' · ')}${Object.keys(FLOW[id]).length?`. Passing it also credits: ${Object.entries(FLOW[id]).map(([e,w])=>`${TOP[e].n} (${Math.round(w*100)}%)`).join(', ')}`:''}.</p><div class="row"><button class="btn ghost" data-a="prev" data-id="${id}">Preview lesson</button>${frontier(id)&&!HELD.has(id)&&!quizDue()?`<button class="btn go" data-a="learnit" data-id="${id}">Learn it now</button>`:''}${L1&&!quizDue()?`<button class="btn ghost" data-a="revit" data-id="${id}">Review now</button>`:''}${L1?'':gravBtn(id)}</div>${ext('node',id)}`}
 const gravBtn=id=>{const g=gravOn(),on=g.includes(id);
   return on?`<button class="btn" data-a="grav" data-id="${id}" aria-pressed="true">◎ Priority on</button>`:g.length>=GRAV_MAX?`<span class="note">${GRAV_MAX} skills already have priority, the most at once.</span>`:`<button class="btn ghost" data-a="grav" data-id="${id}" aria-pressed="false" title="Lessons that lead here come first">◎ Priority</button>`}
 {const wr=$('#mapwrap'),pts=new Map;let start=null,moved=false,downNode=null,pinch=null;
-  wr.addEventListener('pointerdown',e=>{if(e.target.closest('.maptools,.mappanel,.maplegend')||e.button>0)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===1){downNode=e.target.closest('g.n');moved=false;start={x:e.clientX,y:e.clientY}}else{const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)};moved=true}});
+  wr.addEventListener('pointerdown',e=>{if(e.target.closest('.maptools,.mapst,.mappanel,.maplegend')||e.button>0)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===1){downNode=e.target.closest('g.n');moved=false;start={x:e.clientX,y:e.clientY}}else{const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)};moved=true}});
   wr.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!CAM)return;const p=pts.get(e.pointerId),dx=e.clientX-p.x,dy=e.clientY-p.y;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(!moved&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>5){moved=true;wr.classList.add('drag');try{wr.setPointerCapture(e.pointerId)}catch(_){}}
     if(!moved)return;if(pts.size===2&&pinch){const [a,b]=[...pts.values()],d=Math.hypot(a.x-b.x,a.y-b.y),r=wr.getBoundingClientRect();zoomAt((a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top,d/pinch.d);pinch.d=d;return}
@@ -967,7 +979,7 @@ const gravBtn=id=>{const g=gravOn(),on=g.includes(id);
     if(h){e.preventDefault();applyCam()}});
   wr.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
     if(m==='zin')zoomC(1.25);else if(m==='zout')zoomC(.8);else if(m==='fit'){fitCam();applyCam()}else if(m==='close')selectNode(null);else if(m==='exit')location.hash='learn';
-    else if(m==='me'){hereCam();applyCam()}});
+    else if(m==='me'){showStage(stageNow());hereCam();applyCam()}else if(m==='stage')showStage(+b.dataset.g)});
   addEventListener('resize',()=>{if(!$('#v-map').hidden){sizeMap();if(CAM)labels()}})}
 
 

@@ -143,26 +143,45 @@ function chunkSplit(T,TS,TA,at){
   if(root)TS[root].splice(root===t.id?0:TS[root].indexOf(t.id)+1,0,...ids);else{TS[t.id]=ids;TA[t.id]=at}
   for(const p of ids)SPLIT_CARRY.push([t.id,p,at]);T.splice(i,1,...L);i+=L.length-1}}
 
-// Skill map: where each lesson sits, in layers by depth (engine.js draws it)
-const LH=96,GAP=20,LINKW=60,LINKMAX=500;   // row height and gap; for the arrows: how much each one a lesson already has counts against it, and the longest second one
+// Skill map: where each lesson sits (engine.js draws it). Broad, low branches from a narrow start, like Math Academy's own maps (the user's examples, 31 Dec 2026):
+// the parts of a topic sit side by side, rows are no wider than need be, and every arrow points up or along.
+const LINKW=60,LINKMAX=500;   // for the arrows: how much each one a lesson already has counts against it, and the longest second one
 const wrapName=s=>{const w=s.split(' '),out=[];let c='';for(const x of w){if(c&&(c+' '+x).length>15){out.push(c);c=x}else c=(c+' '+x).trim()}out.push(c);return out};
 const mapBox=t=>{const lines=wrapName(t.n);return {lines,rx:Math.max(...lines.map(l=>l.length))*3.5+18,ry:9+lines.length*7}};
 const mapKey=T=>{let h=T.length;for(const t of T)for(const c of t.id+t.n+t.pre.length)h=Math.imul(h,31)+c.charCodeAt(0)|0;return h};
-function mapGrid(T,STR){const TOP={},DEPTH={},KIDS={};for(const t of T){TOP[t.id]=t;DEPTH[t.id]=t.pre.length?1+Math.max(...t.pre.map(p=>DEPTH[p])):0;t.pre.forEach(p=>(KIDS[p]=KIDS[p]||[]).push(t.id))}
-  const nL=Math.max(...T.map(t=>DEPTH[t.id]))+1,layers=Array.from({length:nL},()=>[]),so=Object.keys(STR).join('');
-  T.forEach(t=>layers[DEPTH[t.id]].push(t.id));layers.forEach(L=>L.sort((a,b)=>so.indexOf(TOP[a].s)-so.indexOf(TOP[b].s)));
-  const rel={},setRel=()=>layers.forEach(L=>L.forEach((id,i)=>rel[id]=(i+.5)/L.length));setRel();
-  const nb=(id,up)=>up?TOP[id].pre:(KIDS[id]||[]);
-  for(let it=0;it<16;it++){const up=it%2===0,ord=[...Array(nL).keys()];if(!up)ord.reverse();
-    for(const li of ord){const L=layers[li],b={};L.forEach(id=>{const n=nb(id,up);b[id]=n.length?n.reduce((a,x)=>a+rel[x],0)/n.length:rel[id]});L.sort((x,y)=>b[x]-b[y]);L.forEach((id,i)=>rel[id]=(i+.5)/L.length)}}
-  const P={};T.forEach(t=>P[t.id]={...mapBox(t),x:0});
-  layers.forEach(L=>{let x=-L.reduce((a,id)=>a+2*P[id].rx+GAP,0)/2;L.forEach(id=>{x+=P[id].rx;P[id].x=x;x+=P[id].rx+GAP})});
-  const sep=L=>{for(let i=1;i<L.length;i++){const a=P[L[i-1]],b=P[L[i]],m=a.x+a.rx+GAP+b.rx;if(b.x<m)b.x=m}for(let i=L.length-2;i>=0;i--){const a=P[L[i]],b=P[L[i+1]],m=b.x-b.rx-GAP-a.rx;if(a.x>m)a.x=m}};
-  for(let it=0;it<40;it++)layers.forEach(L=>{L.forEach(id=>{const n=[...TOP[id].pre,...(KIDS[id]||[])];if(n.length){const d=n.reduce((a,x)=>a+P[x].x,0)/n.length;P[id].x+=(d-P[id].x)*.35}});sep(L)});
-  const X=T.map(t=>P[t.id].x),I=new Map(T.map((t,i)=>[t.id,i])),A=[],out=T.map(()=>0),m=[],l=[];
-  // The arrows drawn. All of them at once can't be read, so each lesson shows the link it needs most directly that is shortest (one lesson isn't given all of them), and one more where that is short too.
-  T.forEach((t,i)=>{const ps=[...new Set(t.pre)].map(p=>I.get(p)),via=new Set;ps.forEach(p=>A[p].forEach(x=>via.add(x)));A[i]=new Set([...via,...ps]);
-    const far=p=>Math.hypot(X[p]-X[i],(DEPTH[t.id]-DEPTH[T[p].id])*LH),c=ps.filter(p=>!via.has(p)).sort((a,b)=>far(a)+out[a]*LINKW-far(b)-out[b]*LINKW);
-    m[i]=c[0]??-1;l[i]=c.length>1&&far(c[1])<LINKMAX?c[1]:-1;for(const p of [m[i],l[i]])if(p>=0)out[p]++});
-  let x0=Infinity,x1=-Infinity;T.forEach(t=>{x0=Math.min(x0,P[t.id].x-P[t.id].rx);x1=Math.max(x1,P[t.id].x+P[t.id].rx)});
-  return {k:mapKey(T),r:1,w:Math.round(x1-x0+80),h:(nL-1)*LH+100,x:X.map(v=>Math.round((v+40-x0)*10)/10),y:T.map(t=>(nL-1-DEPTH[t.id])*LH+50),m,l}}
+// a topic's parts and its word lessons share a name: "Words for R4 Signs · Shops (2/3)" → "R4 Signs"
+const mapFam=t=>t.n.replace(/^Words for /,'').split(' · ')[0].replace(/ \(\d+(\/| of )\d+\)$/,'').replace(/^([A-Z]+\d\w*) .*/,'$1');
+// a course in stages (MOD.stages) has a map for each: the lessons of every stage, in order
+const stageNo=(t,G)=>Math.max(0,(G||[]).findIndex(g=>g.t&&g.t.includes(mapFam(t)))),stageSplit=(T,G)=>(G||[0]).map((g,i)=>T.filter(t=>stageNo(t,G)===i));
+function mapGrid(T,STR){
+  const WRAP=4,PG=16,LG=14,BG=44,RG=62,ASPECT=1.5;   // parts to a line; gaps between parts, lines, topics and rows; the shape aimed for (width to height)
+  const n=T.length,I=new Map(T.map((t,i)=>[t.id,i])),B=T.map(mapBox),A=[],up=[],at=[],K=[],last=new Map;
+  // direct needs only: what a chain of others already gives is left out
+  T.forEach((t,i)=>{const ps=[...new Set(t.pre)].map(p=>I.get(p)).filter(p=>p!=null),via=new Set;ps.forEach(p=>A[p].forEach(x=>via.add(x)));A[i]=new Set([...via,...ps]);up[i]=ps.filter(p=>!via.has(p));
+    // K = blocks: the parts of a topic sit together in one row, as long as nothing outside it has to come between them
+    const f=mapFam(t),k=last.get(f),r=ps.reduce((a,p)=>at[p]===k?a:Math.max(a,K[at[p]].r+1),0);
+    if(k!=null&&K[k].r>=r){K[k].v.push(i);at[i]=k}else{at[i]=K.length;last.set(f,K.length);K.push({v:[i],r,s:t.s,up:new Set,dn:new Set})}});
+  T.forEach((t,i)=>{for(const p of up[i])if(at[p]!==at[i]){K[at[i]].up.add(at[p]);K[at[p]].dn.add(at[i])}});
+  // inside a block: lines of up to WRAP, first part at the bottom left
+  for(const b of K){b.L=[];const per=b.v.length<=WRAP?WRAP:Math.ceil(b.v.length/Math.ceil(b.v.length/WRAP));for(let i=0;i<b.v.length;i+=per)b.L.push(b.v.slice(i,i+per));
+    b.w=Math.max(...b.L.map(l=>l.reduce((a,i)=>a+2*B[i].rx+PG,-PG)))/2;b.h=b.L.map(l=>Math.max(...l.map(i=>B[i].ry)));b.H=b.h.reduce((a,h)=>a+2*h+LG,-LG)}
+  // rows: the blocks with the longest climb above them first, and no row wider than it need be; of a few widths, the one that fills a screen best.
+  // Then a block moves up towards what it leads to when that makes its links shorter and there is room
+  const hi=[],top=i=>hi[i]??(hi[i]=1+Math.max(-1,...[...K[i].dn].map(top))),ids=K.map((b,i)=>i).sort((a,b)=>top(b)-top(a)),W=i=>2*K[i].w+BG;
+  const lay=cap=>{const r=[],w=[],h=[];let left=ids;for(let y=0;left.length;y++){w[y]=0;const go=left.filter(i=>[...K[i].up].every(u=>r[u]<y)&&(!w[y]||w[y]+W(i)<=cap)&&((w[y]+=W(i)),r[i]=y,true));left=left.filter(i=>!go.includes(i))}
+    for(let k=0,mv=1;mv&&k<50;k++){mv=0;for(const i of [...ids].reverse()){const b=K[i];if(b.dn.size<=b.up.size)continue;for(let y=Math.min(...[...b.dn].map(c=>r[c]))-1;y>r[i];y--)if(w[y]+W(i)<=cap){w[r[i]]-=W(i);w[y]+=W(i);r[i]=y;mv=1;break}}}
+    K.forEach((b,i)=>h[r[i]]=Math.max(h[r[i]]||0,b.H));return {r,s:Math.max(Math.max(...w)/ASPECT,h.reduce((a,x)=>a+x+RG,0))}};
+  const best=[900,1200,1600,2100,2800,3700,4900,1e9].map(lay).reduce((a,b)=>b.s<a.s?b:a);{const used=[...new Set(best.r)].sort((a,b)=>a-b);K.forEach((b,i)=>b.r=used.indexOf(best.r[i]))}
+  const rows=Array.from({length:Math.max(...K.map(b=>b.r))+1},()=>[]),so=Object.keys(STR).join('');K.forEach((b,i)=>rows[b.r].push(i));rows.forEach(L=>L.sort((a,b)=>so.indexOf(K[a].s)-so.indexOf(K[b].s)));
+  // the spacing closest to where a row's blocks want to be, in their order: pushed apart evenly, so no row drifts to one side
+  const place=(L,W)=>{const o=[0];for(let i=1;i<L.length;i++)o[i]=o[i-1]+K[L[i-1]].w+BG+K[L[i]].w;const Q=[];
+    L.forEach((v,i)=>{let b={s:W[i]-o[i],n:1};while(Q.length&&Q[Q.length-1].s/Q[Q.length-1].n>b.s/b.n){const a=Q.pop();b={s:a.s+b.s,n:a.n+b.n}}Q.push(b)});let i=0;for(const b of Q)for(let k=0;k<b.n;k++,i++)K[L[i]].x=b.s/b.n+o[i]};
+  rows.forEach(L=>place(L,L.map(()=>0)));
+  const want=(i,N)=>{let s=0,w=0;for(const x of N){const k=1/Math.abs(K[i].r-K[x].r);s+=K[x].x*k;w+=k}return w?s/w:K[i].x};
+  for(let it=0;it<40;it++){const u=it%2===0,o=[...rows.keys()];if(!u)o.reverse();for(const r of o){const L=rows[r],b=new Map(L.map(i=>[i,want(i,u?K[i].up:K[i].dn)]));L.sort((a,c)=>b.get(a)-b.get(c));place(L,L.map(i=>b.get(i)))}}
+  for(let it=0;it<60;it++){const o=[...rows.keys()];if(it%2)o.reverse();for(const r of o)place(rows[r],rows[r].map(i=>K[i].x+(want(i,[...K[i].up,...K[i].dn])-K[i].x)*.6))}
+  const X=[],Y=[];let y=0;rows.forEach(L=>{const h=Math.max(...L.map(i=>K[i].H));for(const i of L){const b=K[i];let z=y;b.L.forEach((l,j)=>{let x=b.x-l.reduce((a,i)=>a+2*B[i].rx+PG,-PG)/2;for(const i of l){X[i]=x+B[i].rx;Y[i]=z+b.h[j];x+=2*B[i].rx+PG}z+=2*b.h[j]+LG})}y+=h+RG});
+  const x0=Math.min(...X.map((x,i)=>x-B[i].rx)),x1=Math.max(...X.map((x,i)=>x+B[i].rx)),out=T.map(()=>0),m=[],l=[],H=y-RG+100;
+  // arrows: from the part before it, or else the nearest skill it needs; and one more where that is short
+  T.forEach((t,i)=>{const far=p=>(at[p]===at[i]?0:Math.hypot(X[p]-X[i],Y[i]-Y[p])+out[p]*LINKW),c=[...up[i]].sort((a,b)=>far(a)-far(b));m[i]=c[0]??-1;l[i]=c.length>1&&far(c[1])<LINKMAX?c[1]:-1;for(const p of [m[i],l[i]])if(p>=0)out[p]++});
+  return {k:mapKey(T),w:Math.round(x1-x0+80),h:Math.round(H),x:X.map(v=>Math.round((v+40-x0)*10)/10),y:Y.map(v=>Math.round((H-50-v)*10)/10),m,l}}
