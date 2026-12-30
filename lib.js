@@ -12,14 +12,14 @@ const inv=s=>s.replace(/./g,c=>c==='1'?'0':'1');
 const fF=hz=>hz>=1e6?`${+(hz/1e6).toFixed(4)} MHz`:hz>=1e3?`${+(hz/1e3).toFixed(4)} kHz`:`${+hz.toFixed(4)} Hz`;
 const grid=rows=>`<pre>${rows.map(([l,v])=>l.padEnd(7)+v.split('').join(' ')).join('\n')}</pre>`;
 
-const num=(q,ans,steps,o={})=>({q,kind:'dec',ans,steps,show:String(o.showAs??(o.dp!=null&&!Number.isInteger(ans)?+(+ans).toFixed(o.dp):ans)),...o});
+const num=(q,ans,steps,o={})=>showPrec({q,kind:'dec',ans,steps,show:String(o.showAs??(o.dp!=null&&!Number.isInteger(ans)?(r=>Math.abs(r-ans)<1e-9?+r:r)((+ans).toFixed(o.dp)):ans)),...o},q);
 const bits=(q,ans,steps,o={})=>({q,kind:'bin',ans,steps,show:ans,...o});
 const hexq=(q,ans,steps,o={})=>({q,kind:'hex',ans,steps,show:'0x'+ans,...o});
 const txt=(q,ans,steps,o={})=>({q,kind:'txt',ans,steps,show:ans,...o});
 const mcq=(q,c,wrong,steps,o={})=>{const ch=shuf([c,...wrong]);return {q,kind:'mcq',ch,ans:ch.indexOf(c),steps,show:c,...o}};
 const bank=items=>()=>{const it=pick(items);return mcq(it[0],it[1],it[2],[it[3]])};
 const P=(label,kind,ans,o={})=>({label,kind,ans,show:kind==='hex'?'0x'+ans:String(ans),...o});
-const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts,steps,show:parts.map(p=>p.label+' '+p.show).join('   '),...o});
+const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts:parts=parts.map(p=>{const n=showPrec({...p,steps},q+' '+(p.label||''));steps=n.steps;return {...n,steps:p.steps}}),steps,show:parts.map(p=>p.label+' '+p.show).join('   '),...o});
 
 // Produced answers (lang.js lgProd): typed in the script or in romanised letters. Accents, vowel length and doubled letters are forgiven;
 // lgProd only makes such a question when no wrong option would then pass as the answer. Plain data only, so a paused task can be saved.
@@ -63,6 +63,16 @@ const precSf=t=>[3,4,5,6].find(n=>.5*10**(1-n)<=t);
 const precOf=q=>q.kind!=='dec'?'':q.dp!=null?q.dp+' d.p.':q.tol?(n=>n?n+' s.f.':'exact')(precSf(q.tol)):'';
 const precSaid=s=>/\bs\.f\.|\bd\.p\.|decimal place|significant fig/i.test(s||'');
 
+// The answer shown is rounded as the hint (or the question's own words) asks, and so is the last line of the working that gives it.
+// Earlier lines keep their extra digits. Rounded from the true answer, not from the shown one, so nothing is rounded twice.
+function showPrec(p,txt){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(txt||''),h=m&&p.dp==null?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):precOf(p),k=parseInt(h),x=/\d+(\.\d+)?/.exec(p.show);
+  if(!k||!x)return p;const old=x[0],a=Math.abs(+p.ans),s=+old,t=a&&s?a*10**Math.round(Math.log10(s/a)):s,v=(Math.abs(t-s)<=.01*s?t:s)*(1+1e-12),dp=/d/.test(h);
+  if(dp?(old.split('.')[1]||'').length<=k:old.replace('.','').replace(/^0+/,'').length<=k||(!old.includes('.')&&+(+old).toPrecision(k)===+old))return p;
+  const r=dp?v.toFixed(k):v>=10**k?String(+v.toPrecision(k)):(z=>/e/.test(z)?String(+z):z)(v.toPrecision(k)),q={...p,show:p.show.replace(old,r)};
+  if(Array.isArray(p.steps)){const re=new RegExp('(?<![\\d.])'+old.replace('.','\\.')+'(?![\\d]|\\.\\d|[^<]*>)','g'),i=p.steps.findLastIndex(z=>typeof z==='string'&&z.search(re)>=0);
+    if(i>=0){const z=p.steps[i],ms=[...z.matchAll(re)].map(y=>y.index),at=ms.findLast(y=>/[=≈→:] ?[-−]?$/.test(z.slice(0,y)))??ms.pop();q.steps=p.steps.slice();q.steps[i]=z.slice(0,at)+r+z.slice(at+old.length)}}
+  return q}
+
 const VZ={};
 
 // How many right answers a lesson part needs (its best case). A coverage part (items + gi): every item `cover` times.
@@ -70,13 +80,16 @@ const VZ={};
 // (so every device and build agrees): D distinct questions → ceil(D/2.5) right answers, between 3 and 6; 20 or more distinct
 // questions (an open-ended generator) → 3. A 7-word vocabulary part gets 6 questions, not 2.
 const mb32=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296};
+// Worked out once by the build (scripts/precompute.js) instead of on every opening, which was a third of the wait (30 Dec 2026): KPN = the counts D below in the order
+// the course asks for them while it loads (the build checks they give exactly the same lessons), MAPX = the skill map's positions. Without them both are worked out here.
+let KPN=null,KPI=0,KPLOG=null,MAPX=null;
 const REQ_CACHE=new WeakMap;
 const VAR_CACHE=new WeakMap;
 function kpVar(k){kpReq({g:k.g});return VAR_CACHE.get(k.g)||0}   // how many different questions a plain part has (up to 60)
 function kpReq(k,cover){const it=k.items||(k.g&&k.g.items);if(it)return it.length*(k.cover??(k.g&&k.g.cover)??cover??2);if(k.need)return k.need;
-  const key=k.g||k;if(REQ_CACHE.has(key))return REQ_CACHE.get(key);const r0=Math.random,sn=new Set;Math.random=mb32(7);
-  try{for(let i=0;i<60;i++){try{sn.add(String(k.g().q))}catch(e){}}}finally{Math.random=r0}
-  const D=sn.size;VAR_CACHE.set(key,D);const v=D>=20?3:Math.min(6,Math.max(3,Math.ceil(D/2.5)));REQ_CACHE.set(key,v);return v}
+  const key=k.g||k;if(REQ_CACHE.has(key))return REQ_CACHE.get(key);let D=KPN?KPN[KPI++]:undefined;
+  if(D===undefined){const r0=Math.random,sn=new Set;Math.random=mb32(7);try{for(let i=0;i<60;i++){try{sn.add(String(k.g().q))}catch(e){}}}finally{Math.random=r0}D=sn.size}
+  if(KPLOG)KPLOG.push(D);VAR_CACHE.set(key,D);const v=D>=20?3:Math.min(6,Math.max(3,Math.ceil(D/2.5)));REQ_CACHE.set(key,v);return v}
 
 // Lesson size cap: split any topic whose best case (kpReq summed over its parts) is over `cap` into the fewest lessons
 // of ≤ cap, as evenly as possible, keeping parts in order. A single part over the cap is a lesson on its own; a coverage
@@ -129,3 +142,22 @@ function chunkSplit(T,TS,TA,at){
   const root=Object.keys(TS).find(r=>r===t.id||TS[r].includes(t.id));
   if(root)TS[root].splice(root===t.id?0:TS[root].indexOf(t.id)+1,0,...ids);else{TS[t.id]=ids;TA[t.id]=at}
   for(const p of ids)SPLIT_CARRY.push([t.id,p,at]);T.splice(i,1,...L);i+=L.length-1}}
+
+// Skill map: where each lesson sits, in layers by depth (engine.js draws it)
+const LH=96,GAP=20;
+const wrapName=s=>{const w=s.split(' '),out=[];let c='';for(const x of w){if(c&&(c+' '+x).length>15){out.push(c);c=x}else c=(c+' '+x).trim()}out.push(c);return out};
+const mapBox=t=>{const lines=wrapName(t.n);return {lines,rx:Math.max(...lines.map(l=>l.length))*3.5+18,ry:9+lines.length*7}};
+const mapKey=T=>{let h=T.length;for(const t of T)for(const c of t.id+t.n+t.pre.length)h=Math.imul(h,31)+c.charCodeAt(0)|0;return h};
+function mapGrid(T,STR){const TOP={},DEPTH={},KIDS={};for(const t of T){TOP[t.id]=t;DEPTH[t.id]=t.pre.length?1+Math.max(...t.pre.map(p=>DEPTH[p])):0;t.pre.forEach(p=>(KIDS[p]=KIDS[p]||[]).push(t.id))}
+  const nL=Math.max(...T.map(t=>DEPTH[t.id]))+1,layers=Array.from({length:nL},()=>[]),so=Object.keys(STR).join('');
+  T.forEach(t=>layers[DEPTH[t.id]].push(t.id));layers.forEach(L=>L.sort((a,b)=>so.indexOf(TOP[a].s)-so.indexOf(TOP[b].s)));
+  const rel={},setRel=()=>layers.forEach(L=>L.forEach((id,i)=>rel[id]=(i+.5)/L.length));setRel();
+  const nb=(id,up)=>up?TOP[id].pre:(KIDS[id]||[]);
+  for(let it=0;it<16;it++){const up=it%2===0,ord=[...Array(nL).keys()];if(!up)ord.reverse();
+    for(const li of ord){const L=layers[li],b={};L.forEach(id=>{const n=nb(id,up);b[id]=n.length?n.reduce((a,x)=>a+rel[x],0)/n.length:rel[id]});L.sort((x,y)=>b[x]-b[y]);L.forEach((id,i)=>rel[id]=(i+.5)/L.length)}}
+  const P={};T.forEach(t=>P[t.id]={...mapBox(t),x:0});
+  layers.forEach(L=>{let x=-L.reduce((a,id)=>a+2*P[id].rx+GAP,0)/2;L.forEach(id=>{x+=P[id].rx;P[id].x=x;x+=P[id].rx+GAP})});
+  const sep=L=>{for(let i=1;i<L.length;i++){const a=P[L[i-1]],b=P[L[i]],m=a.x+a.rx+GAP+b.rx;if(b.x<m)b.x=m}for(let i=L.length-2;i>=0;i--){const a=P[L[i]],b=P[L[i+1]],m=b.x-b.rx-GAP-a.rx;if(a.x>m)a.x=m}};
+  for(let it=0;it<40;it++)layers.forEach(L=>{L.forEach(id=>{const n=[...TOP[id].pre,...(KIDS[id]||[])];if(n.length){const d=n.reduce((a,x)=>a+P[x].x,0)/n.length;P[id].x+=(d-P[id].x)*.35}});sep(L)});
+  let x0=Infinity,x1=-Infinity;T.forEach(t=>{x0=Math.min(x0,P[t.id].x-P[t.id].rx);x1=Math.max(x1,P[t.id].x+P[t.id].rx)});
+  return {k:mapKey(T),w:Math.round(x1-x0+80),x:T.map(t=>Math.round((P[t.id].x+40-x0)*10)/10)}}

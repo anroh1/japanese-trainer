@@ -1,4 +1,5 @@
 // Master screen: pick a course, then load lib.js + courses/<id>.js + engine.js for it.
+{const f=document.getElementById('fonts');if(f)f.rel='stylesheet'}   // the page never waits for the fonts: with a weak signal it used to stay blank until they came
 // COURSES is written into index.html by build.py. Switching to another course reloads the page,
 // because each course's code defines the same globals (T, STR, DAYS, VZ.*).
 const HUB=(()=>{
@@ -29,9 +30,9 @@ function render(){const now=Date.now(),t=c=>c.exam?new Date(c.exam).getTime():9e
    (old.length?`<details class="arch"${open?' open':''} style="margin-top:28px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center"><h3 class="sec" style="margin:0"><span class="chev" aria-hidden="true">${open?'▾':'▸'}</span> Archived · ${old.length} past ${old.length>1?'exams':'exam'}</h3></summary><p class="note">Exams that have already happened move here automatically. Their progress is kept and they still open.</p><div class="cgrid">${old.map(c=>card(c,null)).join('')}</div></details>`:'')+`<p style="margin-top:28px"><button class="btn ghost" id="hubnew">What's new</button></p>`}
 // move a course to Archived as soon as its exam time passes, without a reload
 setInterval(()=>{const v=$h('#v-courses');if(v&&!v.hidden)render()},60000);
-function load(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(src);document.body.appendChild(s)})}
+function load(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.async=false;s.onload=ok;s.onerror=()=>no(src);document.body.appendChild(s)})}
 async function start(id){loaded=id;ls.set(PICK,id);document.body.classList.remove('hubonly');
-  try{if(byId[id].kind==='mock')await load(byId[id].file);else{await load('lib.js');await load(byId[id].file);await load('engine.js')}}
+  try{if(byId[id].kind==='mock')await load(byId[id].file);else await Promise.all(['lib.js',byId[id].file,'engine.js'].map(load))}   // fetched together, run in this order
   catch(src){document.body.classList.add('hubonly');showHub();$h('#hub').insertAdjacentHTML('afterbegin',`<div class="fb no" role="alert">Couldn't load ${esc(src)}. Reload the page to try again.</div>`)}}
 function open(id){if(loaded===id){location.hash='learn';return}
   ls.set(PICK,id);if(!loaded){location.replace('#learn');start(id);return}

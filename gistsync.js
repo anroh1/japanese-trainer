@@ -8,8 +8,10 @@
 const CFG_KEY='ja-gist-sync',FILE='japanese-progress.json',DESC='Japanese Trainer progress (synced by the app)',API='https://api.github.com';
 const cfg=()=>{try{return JSON.parse(localStorage.getItem(CFG_KEY))||{}}catch(e){return {}}};
 const setCfg=c=>localStorage.setItem(CFG_KEY,JSON.stringify(c));
-async function gh(path,opt={}){const c=cfg();const r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000),cache:'no-store',headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+c.token,'X-GitHub-Api-Version':'2022-11-28',...(opt.body?{'Content-Type':'application/json'}:{})}});
-  if(!r.ok){const e=new Error('GitHub '+r.status);e.code=r.status===401?'bad token':r.status===403||r.status===404?'no gist access':'github '+r.status;throw e}return r.status===204?null:r.json()}
+// opt.tag {etag}: ask GitHub only for what is new since that reading. SAME = nothing is
+const SAME={};
+async function gh(path,opt={}){const c=cfg();const r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000),cache:'no-store',headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+c.token,'X-GitHub-Api-Version':'2022-11-28',...(opt.tag?.etag?{'If-None-Match':opt.tag.etag}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}});
+  if(r.status===304)return SAME;if(!r.ok){const e=new Error('GitHub '+r.status);e.code=r.status===401?'bad token':r.status===403||r.status===404?'no gist access':'github '+r.status;throw e}if(opt.tag)opt.tag.etag=r.headers.get('etag');return r.status===204?null:r.json()}
 // find (or create) the progress gist; remembers its id
 async function gistId(create){const c=cfg();if(c.id)return c.id;
   for(let page=1;page<=5;page++){const l=await gh(`/gists?per_page=100&page=${page}`);const g=l.find(x=>x.files&&x.files[FILE]);if(g){setCfg({...cfg(),id:g.id});return g.id}if(l.length<100)break}
@@ -23,15 +25,16 @@ async function setAnki(v){const n={...SET,anki:v,at:Date.now()};await gh('/gists
 let AW=(()=>{try{return JSON.parse(localStorage.getItem(AKEY))}catch(e){return null}})();
 async function ankiIn(f){if(!f)return;try{const d=JSON.parse(f.truncated?await (await fetch(f.raw_url,{cache:'no-store'})).text():f.content);if(!d||!d.w||d.at===AW?.at)return;AW=d;localStorage.setItem(AKEY,JSON.stringify(d));if(typeof S!=='undefined'&&!cur)route()}catch(e){}}
 window.LG_EXT=(w,m)=>{const x=SET.anki===true&&AW?.w?.[w.replace(/\s+/g,'')];return !!x&&x[1]+2*864e5>Date.now()&&lgSame(m,x[0])};
-async function readRemote(){const id=await gistId(false);if(!id)return null;const g=await gh('/gists/'+id);setIn(g.files?.[SETF]);await ankiIn(g.files?.[ANKI]);const f=g.files&&g.files[FILE];if(!f)return null;
-  let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:'no-store'})).text();if(!txt)return null;let d;try{d=JSON.parse(txt)}catch(e){throw Object.assign(new Error('unreadable'),{code:'unreadable progress file'})}return d&&d.state?d:null}   // unreadable is not empty: never write over it
+let seen=null;   // the last copy read, with its tag: asked again, GitHub answers "unchanged" instead of sending the whole file
+async function readRemote(){const id=await gistId(false);if(!id)return null;const tag={etag:seen?.id===id?seen.etag:null},g=await gh('/gists/'+id,{tag});if(g===SAME)return seen.d;seen=null;setIn(g.files?.[SETF]);await ankiIn(g.files?.[ANKI]);const f=g.files&&g.files[FILE];if(!f)return null;
+  let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:'no-store'})).text();if(!txt)return null;let d;try{d=JSON.parse(txt)}catch(e){throw Object.assign(new Error('unreadable'),{code:'unreadable progress file'})}if(!d||!d.state)return null;if(tag.etag)seen={id,etag:tag.etag,d};return d}   // unreadable is not empty: never write over it
 async function writeRemote(d){const id=await gistId(true);await gh('/gists/'+id,{method:'PATCH',body:JSON.stringify({files:{[FILE]:{content:JSON.stringify(d)}}})})}
 const on=()=>!!cfg().token;
 // the engine-facing interface
 const GDB={merges:true,doc:()=>({
   async get(){const d=await readRemote();return {exists:!!d,data:()=>d}},
   async set(obj){let st=obj.state;const r=await readRemote();if(r&&r.state){st=merge(normalize(JSON.parse(JSON.stringify(r.state))),st);
-      if(typeof S!=='undefined'&&sig(st)!==sig(S)){S=merge(S,st);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(!cur)route();else header()}}   // a failed read stops the save: writing blind could drop another device's work
+      if(typeof S!=='undefined'&&sig(st)!==sig(S)){S=merge(S,st);keepS();if(!cur)route();else header()}}   // a failed read stops the save: writing blind could drop another device's work
     await writeRemote({state:st,updated:Date.now()});const c=cfg();setCfg({...c,last:Date.now()})}})};
 window.claude=window.claude||{use:async n=>n==='db'&&on()?GDB:null};
 // pull + merge now (foreground, back online, after setup); also makes the engine start pushing if it was offline at launch
@@ -49,7 +52,7 @@ async function backfill(){if(S.dxv||!S.log.length)return;let from=logFrom(S);
 let busy=false;
 async function resync(why){if(!on()||busy||typeof S==='undefined')return false;let ok=false;if(!navigator.onLine){syncMsg('Offline: progress is saved on this device and will sync when you\'re back online.');return false}
   busy=true;try{const r=await readRemote();if(r&&r.state){const remote=normalize(JSON.parse(JSON.stringify(r.state)));const m=merge(S,remote);const changedLocal=sig(m)!==sig(S),changedRemote=sig(m)!==sig(remote);
-      S=m;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(changedLocal){if(!cur)route();else header()}db_on();if(changedRemote){dirty=true;push()}}
+      S=m;keepS();if(changedLocal){if(!cur)route();else header()}db_on();if(changedRemote){dirty=true;push()}}
     else{db_on();if(S.updated){dirty=true;push()}}
     try{await backfill()}catch(e){}  // tries again at the next sync
     setCfg({...cfg(),last:Date.now()});ok=true;syncMsg(`Synced with GitHub at ${hhmm(Date.now())}.`)}
@@ -92,12 +95,11 @@ function openDlg(){let d=document.getElementById('gjdlg');if(d)d.remove();const 
   const ak=d.querySelector('#gjanki');if(ak)ak.onchange=async()=>{const v=ak.checked;ak.disabled=true;try{await setAnki(v);msg(v?'On for all your devices.':'Off for all your devices.')}catch(e){ak.checked=!v;msg('Couldn\'t reach GitHub. Try again when you\'re online.')}ak.disabled=false};
   const now=d.querySelector('#gjnow');if(now)now.onclick=async()=>{msg('Syncing…');await resync('manual');msg(document.getElementById('sync').textContent)};
   const offb=d.querySelector('#gjoff');if(offb)offb.onclick=()=>{localStorage.removeItem(CFG_KEY);db_set(null);msg('Sync is off on this device. Your progress here is kept.');syncMsg('Sync is off: progress is saved on this device only.')}}
-// the engine's banner for the offline app: point at sync instead of copy/paste
-// hub.js loads the engine after the page, so wait for it
-const _w=setInterval(()=>{if(typeof syncWarn==='function'&&typeof renderNext==='function'){clearInterval(_w);patchWarn()}},100);setTimeout(()=>clearInterval(_w),20000);
+// the engine's banner for the offline app: point at sync instead of copy/paste. The engine calls this just before it first draws
+window.onEngine=patchWarn;
 function patchWarn(){{const orig=syncWarn;syncWarn=function(){if(syncState!=='local')return orig();
   return on()?`<div class="fb ok" role="status"><h4>Sync is on</h4><p style="margin:.3em 0">This device couldn't reach GitHub just now. Your progress is saved here and will sync automatically when you're back online.</p></div>`
-   :localStorage.getItem(CFG_KEY+'-hide')?'':`<div class="fb ok" role="status" style="position:relative"><button type="button" aria-label="Hide this" title="Hide this (Sync settings stays in the footer)" onclick="gjSync.hide()" style="position:absolute;top:6px;right:8px;background:none;border:0;color:inherit;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;min-height:0">×</button><h4 style="padding-right:28px">Sync is off on this device</h4><p style="margin:.3em 0">Progress is saved here and works with no internet. To keep your phone and laptop in step, turn on sync (once per device).</p><button type="button" class="btn go" onclick="gjSync.openDlg()">Sync settings</button><p class="note" style="margin:.5em 0 0">You can always find this later under "Sync settings" at the bottom of the page.</p></div>`};if(!cur)renderNext()}}
+   :localStorage.getItem(CFG_KEY+'-hide')?'':`<div class="fb ok" role="status" style="position:relative"><button type="button" aria-label="Hide this" title="Hide this (Sync settings stays in the footer)" onclick="gjSync.hide()" style="position:absolute;top:6px;right:8px;background:none;border:0;color:inherit;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;min-height:0">×</button><h4 style="padding-right:28px">Sync is off on this device</h4><p style="margin:.3em 0">Progress is saved here and works with no internet. To keep your phone and laptop in step, turn on sync (once per device).</p><button type="button" class="btn go" onclick="gjSync.openDlg()">Sync settings</button><p class="note" style="margin:.5em 0 0">You can always find this later under "Sync settings" at the bottom of the page.</p></div>`}}}
 document.addEventListener('DOMContentLoaded',()=>{footer();setTimeout(()=>{if(!on()&&typeof syncMsg==='function')syncMsg('Sync is off: progress is saved on this device only. Tap "Sync settings" to sync with your other devices.')},1500)});
 // dismissing the sync-off panel is remembered on this device (turning sync on or off later doesn't bring it back)
 function hide(){localStorage.setItem(CFG_KEY+'-hide','1');if(!cur)renderNext()}
