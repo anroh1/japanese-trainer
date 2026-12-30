@@ -3481,7 +3481,7 @@ const mnPos=i=>Math.max(0,...i.need.flatMap(n=>n.split(/[\/+]/)).filter(x=>TOP[x
 const mnUsed=()=>{const m=new Map;for(const r of S.mon||[])for(const id of r.it||[])m.set(id,Math.max(m.get(id)||0,r.t));return m};
 const mnLast=()=>(S.mon||[]).reduce((a,r)=>!a||r.t>a.t?r:a,null);
 // the sentences for a new check: unused ones; used ones come back (longest ago first) only when the whole bank has been used up
-function mnPool(){const u=mnUsed(),O=mnAll().filter(mnOpen),F=O.filter(i=>!u.has(i.id));if(F.length>=3*MN_MIN||mnAll().some(i=>!u.has(i.id)&&!mnOpen(i)))return F;
+function mnPool(){const u=mnUsed(),open=()=>mnAll().filter(mnOpen),O=typeof lgHold==='function'?lgHold(open):open(),F=O.filter(i=>!u.has(i.id));if(F.length>=3*MN_MIN||mnAll().some(i=>!u.has(i.id)&&!O.includes(i)))return F;
   return [...F,...O.filter(i=>u.has(i.id)).sort((a,b)=>u.get(a.id)-u.get(b.id)).slice(0,3*MN_N-F.length)]}
 function mnReady(){const l=mnLast();return !(l&&Date.now()-l.t<MN_DAYS*DAY)&&mnPool().length>=3*MN_MIN}
 const mnMins=()=>{const P=mnPool();return P.filter(mnHas).length>=MN_MIN?10:7};   // no listening part until enough of its clips are recorded

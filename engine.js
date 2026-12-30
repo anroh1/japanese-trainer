@@ -44,7 +44,7 @@ const frontier=id=>!learned(id)&&TOP[id].pre.every(learned);
 const GRAV_MAX=3,GRAV_RUN=2;   // the run length is our choice
 const gravOn=()=>Object.entries((typeof S!=='undefined'&&S.grav)||{}).filter(([id,g])=>g.on&&TOP[id]&&!learned(id)).sort((a,b)=>b[1].at-a[1].at).slice(0,GRAV_MAX).map(x=>x[0]);
 // everything a skill needs, itself included, with the numbered word lessons that come before those it needs
-const wayTo=id=>{const o=new Set([id]),q=[id];while(q.length){const t=TOP[q.pop()],ps=t.vocab?[...t.pre,...T.slice(0,T.indexOf(t)).filter(y=>y.vocab&&y.fo===t.fo).map(y=>y.id)]:t.pre;for(const p of ps)if(!o.has(p)){o.add(p);q.push(p)}}return o};
+const wayTo=id=>{const o=new Set([id]),q=[id];while(q.length){const t=TOP[q.pop()],ps=t.vocab?[...t.pre,...VBEF[t.id]]:t.pre;for(const p of ps)if(!o.has(p)){o.add(p);q.push(p)}}return o};
 let GRAV=new Map;   // refreshed by nextTask: lesson on the way → steps still to climb from it to a chosen skill
 function setGrav(){GRAV=new Map;for(const g of gravOn()){const way=wayTo(g),m={},go=id=>m[id]??(m[id]=id===g?0:1+Math.max(0,...(KIDS[id]||[]).filter(k=>way.has(k)&&!learned(k)).map(go)));
   for(const id of way)GRAV.set(id,Math.max(GRAV.get(id)??0,go(id)))}}
@@ -65,9 +65,10 @@ const BSTR=BAL?(()=>{const ks=[...new Set(T.filter(t=>!t.vocab).map(t=>t.s))],fi
   return Object.fromEntries(ks.map(k=>[k,T.filter(t=>t.s===k&&!t.vocab&&first.filter(a=>a.has(t.id)).length<=(ks.length-1)/2).map(t=>t.id)]))})():{};
 const strandProg=()=>Object.fromEntries(Object.entries(BSTR).filter(([,v])=>v.length).map(([k,v])=>[k,v.filter(learned).length/v.length]));
 const begun=id=>typeof S!=='undefined'&&!!S.t[id]&&(S.t[id].st==='failed'||!!S.t[id].demoted);   // failed or un-mastered: it comes back whatever the balance
+const VBEF=(()=>{const o={},by={};for(const t of T)if(t.vocab){const l=by[t.fo]=by[t.fo]||[];o[t.id]=l.slice();l.push(t.id)}return o})();   // each word lesson's earlier ones in the same group
 function heldBack(){const held=new Set;if(!BAL)return held;const P=strandProg(),V=Object.values(P);if(!V.length)return held;const min=Math.min(...V),un=p=>!learned(p),need=new Set;
   // what a lesson still needs: everything unlearned under it, plus the numbered word lessons that come before those
-  const under=id=>{const o=new Set([id]),q=[id];while(q.length){const t=TOP[q.pop()],ps=t.vocab?[...t.pre,...T.slice(0,T.indexOf(t)).filter(y=>y.vocab&&y.fo===t.fo).map(y=>y.id)]:t.pre;for(const p of ps)if(un(p)&&!o.has(p)){o.add(p);q.push(p)}}return o};
+  const under=id=>{const o=new Set([id]),q=[id];while(q.length){const t=TOP[q.pop()],ps=t.vocab?[...t.pre,...VBEF[t.id]]:t.pre;for(const p of ps)if(un(p)&&!o.has(p)){o.add(p);q.push(p)}}return o};
   // the furthest-behind strand's next lesson: of those it could go for, the one that pushes the other strands ahead least
   for(const k of Object.keys(P))if(P[k]===min){let b=null;for(const id of BSTR[k])if(un(id)){const u=under(id),top=Math.max(...Object.keys(P).filter(j=>j!==k).map(j=>P[j]+BSTR[j].filter(x=>u.has(x)).length/BSTR[j].length),0);if(!b||top<b.top-1e-9||(top<b.top+1e-9&&u.size<b.u.size))b={u,top}}if(b)b.u.forEach(x=>need.add(x))}
   for(const t of T){const k=strandOf(t.id);if(frontier(t.id)&&P[k]-min>Math.max(BAL,1.5/BSTR[k].length)&&!need.has(t.id)&&!begun(t.id)&&!GRAV.has(t.id))held.add(t.id)}
@@ -221,7 +222,9 @@ function deflateXP(y){if(!y||!Array.isArray(y.log))return y;const L=y.log,nextT=
   const sum=y.log.reduce((a,l)=>a+(l.xp||0),0);
   if((y.xpv||0)<2){y.xp=y.log.length<500?sum:Math.max(sum,(y.xp||0)-cut);y.xpv=2}else if(y.log.length<500)y.xp=sum;return y}
 function save(){S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}dirty=true;if(!tries)later(500)}
-const hhmm=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+// one formatter per style, kept: toLocale…String builds a new one on every call, which was up to half of the time to draw Learn
+const DTFS={},fmtD=(o,t)=>(DTFS[o]=DTFS[o]||new Intl.DateTimeFormat('en-GB',{time:{hour:'2-digit',minute:'2-digit'},day:{weekday:'short',day:'numeric',month:'short'},mon:{month:'short'}}[o])).format(t);
+const hhmm=t=>fmtD('time',t);
 // The account keeps one document per course, capped at 256 KiB, so the copy sent there holds only the newest past tasks that fit; this device keeps them all.
 const CLOUD_MAX=2e5,bytes=x=>new TextEncoder().encode(JSON.stringify(x)).length;
 function forCloud(x){const y=JSON.parse(JSON.stringify(x));if(!y.past||!y.past.length)return y;const P=y.past;y.past=[];let left=CLOUD_MAX-bytes(y);
@@ -296,8 +299,8 @@ function sideHTML(){const m=xpDays(),today=mid(Date.now()),n=T.filter(x=>learned
   const first=Math.min(today,...Object.keys(m).map(dayT));let ls=0,run=0;for(let t=first;t<=today;t=addD(t,1)){run=m[dk(t)]?run+1:0;ls=Math.max(ls,run)}
   const vals=Object.values(m).filter(Boolean),avg=vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length):0;
   const dow=(new Date(today).getDay()+6)%7,mon=addD(today,-dow),start=addD(mon,-35),lv=x=>!x?0:x<10?1:x<30?2:x<60?3:4;
-  let heat='';for(let w=0;w<7;w++){heat+='<div class="hw">';for(let r=0;r<7;r++){const t=addD(start,w*7+r),x=m[dk(t)]||0,fut=t>today,ex=!NOEX&&dk(t)===dk(EXAM);heat+=`<i class="h${fut?'f':lv(x)}${ex?' hx':''}" title="${new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}: ${x} XP${ex?` (${WHAT.toLowerCase()} day)`:''}"></i>`}heat+='</div>'}
-  const months=[];for(let w=0;w<7;w++){const t=addD(start,w*7),lab=new Date(t).toLocaleDateString('en-GB',{month:'short'});months.push(w===0||new Date(t).getDate()<=7?lab:'')}
+  let heat='';for(let w=0;w<7;w++){heat+='<div class="hw">';for(let r=0;r<7;r++){const t=addD(start,w*7+r),x=m[dk(t)]||0,fut=t>today,ex=!NOEX&&dk(t)===dk(EXAM);heat+=`<i class="h${fut?'f':lv(x)}${ex?' hx':''}" title="${fmtD('day',t)}: ${x} XP${ex?` (${WHAT.toLowerCase()} day)`:''}"></i>`}heat+='</div>'}
+  const months=[];for(let w=0;w<7;w++){const t=addD(start,w*7),lab=fmtD('mon',t);months.push(w===0||new Date(t).getDate()<=7?lab:'')}
   const tx=m[dk(today)]||0,wk=[0,1,2,3,4,5,6].map(i=>m[dk(addD(mon,i))]||0),wt=wk.reduce((a,b)=>a+b,0),wmax=Math.max(GOAL,...wk);
   return `<div class="scard"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start;margin:0">${MOD.noCourse?'<div class="cbtn">':`<button class="cbtn" data-a="cside" aria-expanded="${CSIDE}">`}<b class="ctitle">${MOD.ctitle}</b><span class="note" style="margin-top:6px">${NOEX?(MOD.pace||'Self-paced, no deadline'):`${WHAT} on <b>${examWhen()}</b>${d>0?` · in ${Math.floor(d/DAY)} d ${Math.floor(d%DAY/HR)} h`:''}`}</span><span class="note">${n} of ${T.length} topics mastered</span>${MOD.noCourse?'</div>':'</button>'}<a class="pct" href="#map" title="Open the knowledge graph" aria-label="${pct}% mastered: open the knowledge graph">${pct}%</a></div>${CSIDE&&!MOD.noCourse?secList():''}</div>
   <div class="scard"><b>Activity</b><div class="act4"><div><b>${cs}</b><span>Current streak</span></div><div><b>${ls}</b><span>Longest streak</span></div><div><b>${avg}</b><span>Avg daily XP</span></div></div>
@@ -352,7 +355,7 @@ function histHTML(){const items=[],pend={};for(const l of S.log){if(l.k==='q'){p
   if(!items.length)return '';const by={};items.reverse().slice(0,60).forEach(i=>{(by[dk(i.t)]=by[dk(i.t)]||[]).push(i)});const m=xpDays();
   const lab=i=>({lesson:'Lesson',lessonfail:'Lesson',review:'Review',quiz:`Quiz · ${i.ok} correct`,mock:`${MOCKN} · ${i.pc!=null?i.pc+'%':i.ok+' correct'}`,pquiz:`${PQN} · ${i.ok} correct`,diag:`Placement check · ${i.n} placed`,story:'Story'})[i.k]||i.k;
   const good=i=>i.k==='lessonfail'?0:i.k==='review'?i.ok:1;
-  return `<h3 class="sec">Completed</h3>`+Object.values(by).map(g=>`<div class="day">${new Date(g[0].t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})} · ${m[dk(g[0].t)]||0} XP</div>`+g.map(i=>`<${PT.has(i.t)?`button type="button" class="done dbtn" data-a="past" data-pt="${i.t}" data-px="${i.xp}" title="Open this ${i.k==='review'?'review':/quiz|mock/.test(i.k)?'quiz':'lesson'}"`:'div class="done"'}><span class="ck ${good(i)?'ok':'no'}">${good(i)?'✓':'✗'}</span><span class="dl"><b>${lab(i)}</b> <span class="dtime">${new Date(i.t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span>${i.k==='lessonfail'?' <span class="note">(paused)</span>':i.k==='review'&&!i.ok?' <span class="note">(missed)</span>':''}${i.id&&TOP[i.id]?`<span class="dt">${TOP[i.id].n}</span>`:i.k==='story'&&typeof STORIES!=='undefined'?`<span class="dt">${(STORIES.find(x=>x.id===i.id)||{}).en||''}</span>`:''}</span><span class="dx">${i.xp} XP</span>${PT.has(i.t)?'<span class="dgo" aria-hidden="true">›</span></button>':'</div>'}`).join('')).join('')}
+  return `<h3 class="sec">Completed</h3>`+Object.values(by).map(g=>`<div class="day">${fmtD('day',g[0].t)} · ${m[dk(g[0].t)]||0} XP</div>`+g.map(i=>`<${PT.has(i.t)?`button type="button" class="done dbtn" data-a="past" data-pt="${i.t}" data-px="${i.xp}" title="Open this ${i.k==='review'?'review':/quiz|mock/.test(i.k)?'quiz':'lesson'}"`:'div class="done"'}><span class="ck ${good(i)?'ok':'no'}">${good(i)?'✓':'✗'}</span><span class="dl"><b>${lab(i)}</b> <span class="dtime">${hhmm(i.t)}</span>${i.k==='lessonfail'?' <span class="note">(paused)</span>':i.k==='review'&&!i.ok?' <span class="note">(missed)</span>':''}${i.id&&TOP[i.id]?`<span class="dt">${TOP[i.id].n}</span>`:i.k==='story'&&typeof STORIES!=='undefined'?`<span class="dt">${(STORIES.find(x=>x.id===i.id)||{}).en||''}</span>`:''}</span><span class="dx">${i.xp} XP</span>${PT.has(i.t)?'<span class="dgo" aria-hidden="true">›</span></button>':'</div>'}`).join('')).join('')}
 // a word lesson whose every word is already known from other lessons is done; it takes the memory of the weakest of them
 function autoWords(){if(!MOD.lang)return 0;let n=0;for(const t of T)if(t.vocab&&frontier(t.id)){const k=lgKnown(t.id);if(!k.every(Boolean))continue;
     const w=[...new Set(k)].map(x=>S.t[x]||{rep:1,mem:1,last:Date.now(),speed:1}).reduce((a,b)=>dueOf(b)<dueOf(a)?b:a);S.t[t.id]={st:'learned',rep:w.rep,mem:w.mem,last:w.last,speed:w.speed,fails:{},failAt:0};n++}return n}
