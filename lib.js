@@ -144,39 +144,25 @@ function chunkSplit(T,TS,TA,at){
   for(const p of ids)SPLIT_CARRY.push([t.id,p,at]);T.splice(i,1,...L);i+=L.length-1}}
 
 // Skill map: where each lesson sits, in layers by depth (engine.js draws it)
-const GAP=20;
+const LH=96,GAP=20,LINKW=60,LINKMAX=500;   // row height and gap; for the arrows: how much each one a lesson already has counts against it, and the longest second one
 const wrapName=s=>{const w=s.split(' '),out=[];let c='';for(const x of w){if(c&&(c+' '+x).length>15){out.push(c);c=x}else c=(c+' '+x).trim()}out.push(c);return out};
 const mapBox=t=>{const lines=wrapName(t.n);return {lines,rx:Math.max(...lines.map(l=>l.length))*3.5+18,ry:9+lines.length*7}};
 const mapKey=T=>{let h=T.length;for(const t of T)for(const c of t.id+t.n+t.pre.length)h=Math.imul(h,31)+c.charCodeAt(0)|0;return h};
-// Each lesson grows from one lesson in the row below (its own strand first, then the one with least on it) and sits above it: branches side by side, closed up as far as they go.
-// Then branches change places while that shortens the other links. m: that lesson's index; l: one more link, where a short one is there to show.
-const clampM=(v,c)=>Math.max(-c,Math.min(c,v));
-function mapGrid(T,STR){const I=new Map(T.map((t,i)=>[t.id,i])),so=Object.keys(STR).join(''),D=[],A=[],own=[],m=[],K=T.map(()=>[]),B=T.map(mapBox);
-  T.forEach((t,i)=>{const ps=[...new Set(t.pre)].map(p=>I.get(p)),via=new Set;D[i]=ps.length?1+Math.max(...ps.map(p=>D[p])):0;ps.forEach(p=>A[p].forEach(x=>via.add(x)));A[i]=new Set([...via,...ps]);own[i]=ps.filter(p=>!via.has(p));
-    let b=-1,c=1/0;for(const p of ps)if(D[p]===D[i]-1){const k=K[p].length+(T[p].s===t.s?0:4);if(k<c){c=k;b=p}}m[i]=b;if(b>=0)K[b].push(i)});
-  const N=T.map(()=>[]);T.forEach((t,i)=>own[i].forEach(p=>{if(p!==m[i]){N[i].push(p);N[p].push(i)}}));
-  const roots=T.map((_,i)=>i).filter(i=>m[i]<0),byS=(a,b)=>so.indexOf(T[a].s)-so.indexOf(T[b].s)||a-b;roots.sort(byS);K.forEach(k=>k.sort(byS));
-  const place=()=>{const off=[],x=[];
-    const join=(ks)=>{const L=[],R=[];ks.forEach((k,n)=>{const c=tree(k);let s=0;if(n){s=-1/0;for(const d in c.L)if(R[d]!==undefined)s=Math.max(s,R[d]+GAP-c.L[d])}off[k]=s;for(const d in c.L){if(L[d]===undefined)L[d]=c.L[d]+s;else L[d]=Math.min(L[d],c.L[d]+s);R[d]=Math.max(R[d]??-1/0,c.R[d]+s)}});return {L,R}};
-    const tree=i=>{const c=join(K[i]),k=K[i],mid=k.length?(off[k[0]]+off[k[k.length-1]])/2:0;k.forEach(j=>off[j]-=mid);for(const d in c.L){c.L[d]-=mid;c.R[d]-=mid}c.L[D[i]]=-B[i].rx;c.R[D[i]]=B[i].rx;return c};
-    join(roots);const go=(i,b)=>{x[i]=b+off[i];K[i].forEach(j=>go(j,x[i]))};roots.forEach(r=>go(r,0));return x};
-  const cost=x=>{let c=0;own.forEach((o,i)=>o.forEach(p=>c+=Math.abs(x[p]-x[i])));return c};
-  let x=place(),best=cost(x),keep=x;
-  for(let it=0;it<24;it++){const pull=i=>{let s=0,n=0;const st=[i];while(st.length){const j=st.pop();for(const q of N[j]){s+=x[q];n++}st.push(...K[j])}return n?.5*s/n+.5*x[i]:x[i]},o=(a)=>{const w=new Map(a.map(i=>[i,pull(i)]));a.sort((p,q)=>w.get(p)-w.get(q))};
-    o(roots);K.forEach(k=>{if(k.length>1)o(k)});x=place();const c=cost(x);if(c<best-1){best=c;keep=x}}
-  x=keep;
-  // From there the skills settle like balls on springs: linked ones draw together, all push apart, and a skill stays above what it grows from. No rows, so it flows.
-  const n=T.length,y=D.map(d=>-d*70),sp=[];x=x.map(v=>v*.8);own.forEach((o,i)=>o.forEach(p=>sp.push([p,i,p===m[i]?.14:.004])));
-  const R=900;for(let it=0;it<R;it++){const h=1-it/R,pull=Math.min(1,h*3),fx=new Float64Array(n),fy=new Float64Array(n);   // the springs let go near the end, so nothing is left overlapping
-    for(const [p,i,w] of sp){const dx=x[i]-x[p],dy=y[i]-y[p],d=Math.hypot(dx,dy)||1,L=80+Math.min(K[p].length,16)*7,f=pull*w*(d-L)/d*(d>L?1:.5);fx[i]-=f*dx;fy[i]-=f*dy;fx[p]+=f*dx;fy[p]+=f*dy;
-      const up=44+dy;if(up>0){fy[i]-=up*.4;fy[p]+=up*.4}}
-    for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const dx=x[j]-x[i],dy=y[j]-y[i];if(dx>330||dx<-330||dy>190||dy<-190)continue;
-      const a=B[i].rx+B[j].rx+18,b=B[i].ry+B[j].ry+20,u=dx/a,v=dy/b,q=Math.hypot(u,v)||.01;if(q>1.7)continue;const f=(q<1?(1-q)*.5:0)+(1.7-q)*.03*pull,g=(u/q||(i%2?.1:-.1))*f*a,k=v/q*f*b;fx[i]-=g;fx[j]+=g;fy[i]-=k;fy[j]+=k}
-    // draw everything in towards the middle, the longer side more, so long chains fold into one rounded shape and don't trail off
-    const lo=a=>Math.min(...a),hi=a=>Math.max(...a),X0=lo(x),X1=hi(x),Y0=lo(y),Y1=hi(y),w=X1-X0,t=Y1-Y0,cx=(X0+X1)/2,cy=(Y0+Y1)/2,q=pull*.012,g=pull*Math.min(.02,n/9000);
-    const c=34*h+8;for(let i=0;i<n;i++){x[i]+=clampM(fx[i],c)-(x[i]-cx)*(g+(w>t*1.5?q:0));y[i]+=clampM(fy[i],c)-(y[i]-cy)*(g+(t>w*.8?q:0))}}
-  for(let it=0,hit=1;hit&&it<400;it++){hit=0;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const dx=x[j]-x[i],dy=y[j]-y[i],a=B[i].rx+B[j].rx+8,b=B[i].ry+B[j].ry+8;if(dx>a||dx<-a||dy>b||dy<-b)continue;const u=dx/a,v=dy/b,q=Math.hypot(u,v)||.01;if(q>=1)continue;hit=1;const f=(1-q)*.52/q;x[i]-=u*f*a;x[j]+=u*f*a;y[i]-=v*f*b;y[j]+=v*f*b}}
-  let y0=1/0,y1=-1/0;T.forEach((_,i)=>{y0=Math.min(y0,y[i]-B[i].ry);y1=Math.max(y1,y[i]+B[i].ry)});
-  let x0=1/0,x1=-1/0;T.forEach((_,i)=>{x0=Math.min(x0,x[i]-B[i].rx);x1=Math.max(x1,x[i]+B[i].rx)});
-  const l=T.map((_,i)=>{let b=-1,c=420;for(const p of own[i])if(p!==m[i]&&y[p]-y[i]>30){const k=Math.hypot(x[p]-x[i],y[p]-y[i]);if(k<c){c=k;b=p}}return b});
-  return {k:mapKey(T),w:Math.round(x1-x0+80),h:Math.round(y1-y0+80),y:y.map(v=>Math.round((v+40-y0)*10)/10),x:x.map(v=>Math.round((v+40-x0)*10)/10),m,l}}
+function mapGrid(T,STR){const TOP={},DEPTH={},KIDS={};for(const t of T){TOP[t.id]=t;DEPTH[t.id]=t.pre.length?1+Math.max(...t.pre.map(p=>DEPTH[p])):0;t.pre.forEach(p=>(KIDS[p]=KIDS[p]||[]).push(t.id))}
+  const nL=Math.max(...T.map(t=>DEPTH[t.id]))+1,layers=Array.from({length:nL},()=>[]),so=Object.keys(STR).join('');
+  T.forEach(t=>layers[DEPTH[t.id]].push(t.id));layers.forEach(L=>L.sort((a,b)=>so.indexOf(TOP[a].s)-so.indexOf(TOP[b].s)));
+  const rel={},setRel=()=>layers.forEach(L=>L.forEach((id,i)=>rel[id]=(i+.5)/L.length));setRel();
+  const nb=(id,up)=>up?TOP[id].pre:(KIDS[id]||[]);
+  for(let it=0;it<16;it++){const up=it%2===0,ord=[...Array(nL).keys()];if(!up)ord.reverse();
+    for(const li of ord){const L=layers[li],b={};L.forEach(id=>{const n=nb(id,up);b[id]=n.length?n.reduce((a,x)=>a+rel[x],0)/n.length:rel[id]});L.sort((x,y)=>b[x]-b[y]);L.forEach((id,i)=>rel[id]=(i+.5)/L.length)}}
+  const P={};T.forEach(t=>P[t.id]={...mapBox(t),x:0});
+  layers.forEach(L=>{let x=-L.reduce((a,id)=>a+2*P[id].rx+GAP,0)/2;L.forEach(id=>{x+=P[id].rx;P[id].x=x;x+=P[id].rx+GAP})});
+  const sep=L=>{for(let i=1;i<L.length;i++){const a=P[L[i-1]],b=P[L[i]],m=a.x+a.rx+GAP+b.rx;if(b.x<m)b.x=m}for(let i=L.length-2;i>=0;i--){const a=P[L[i]],b=P[L[i+1]],m=b.x-b.rx-GAP-a.rx;if(a.x>m)a.x=m}};
+  for(let it=0;it<40;it++)layers.forEach(L=>{L.forEach(id=>{const n=[...TOP[id].pre,...(KIDS[id]||[])];if(n.length){const d=n.reduce((a,x)=>a+P[x].x,0)/n.length;P[id].x+=(d-P[id].x)*.35}});sep(L)});
+  const X=T.map(t=>P[t.id].x),I=new Map(T.map((t,i)=>[t.id,i])),A=[],out=T.map(()=>0),m=[],l=[];
+  // The arrows drawn. All of them at once can't be read, so each lesson shows the link it needs most directly that is shortest (one lesson isn't given all of them), and one more where that is short too.
+  T.forEach((t,i)=>{const ps=[...new Set(t.pre)].map(p=>I.get(p)),via=new Set;ps.forEach(p=>A[p].forEach(x=>via.add(x)));A[i]=new Set([...via,...ps]);
+    const far=p=>Math.hypot(X[p]-X[i],(DEPTH[t.id]-DEPTH[T[p].id])*LH),c=ps.filter(p=>!via.has(p)).sort((a,b)=>far(a)+out[a]*LINKW-far(b)-out[b]*LINKW);
+    m[i]=c[0]??-1;l[i]=c.length>1&&far(c[1])<LINKMAX?c[1]:-1;for(const p of [m[i],l[i]])if(p>=0)out[p]++});
+  let x0=Infinity,x1=-Infinity;T.forEach(t=>{x0=Math.min(x0,P[t.id].x-P[t.id].rx);x1=Math.max(x1,P[t.id].x+P[t.id].rx)});
+  return {k:mapKey(T),r:1,w:Math.round(x1-x0+80),h:(nL-1)*LH+100,x:X.map(v=>Math.round((v+40-x0)*10)/10),y:T.map(t=>(nL-1-DEPTH[t.id])*LH+50),m,l}}

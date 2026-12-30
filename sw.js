@@ -1,5 +1,5 @@
 // Offline cache for a phone app, shared by all of them. The app's build fills in the version and the file list. The version changes whenever any file changes.
-const V='ja-95e09950ca',FILES=["./", "changelog.json", "courses/japanese.js", "engine.js", "gistsync.js", "hub.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "lib.js", "manifest.webmanifest", "clips.json"];   // the app's own files. Its clips are listed in clips.json, read only when a clip is wanted: with thousands of them in here, every opening of the app waited for the list
+const V='ja-422dcdbaa7',FILES=["./", "changelog.json", "courses/japanese.js", "engine.js", "gistsync.js", "hub.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "lib.js", "manifest.webmanifest", "clips.json"];   // the app's own files. Its clips are listed in clips.json, read only when a clip is wanted: with thousands of them in here, every opening of the app waited for the list
 const PRE=V.slice(0,V.indexOf('-')+1);   // the trainers share one web address: only ever touch this app's own caches
 // clips carry a content hash (?h=), so an unchanged clip is moved over from the last version instead of downloaded
 const at=f=>new URL(f,self.registration.scope),isA=u=>u.href.startsWith(at('audio/').href);

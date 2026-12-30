@@ -878,7 +878,7 @@ let shownAt=0;document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.targ
 // ---------- skill map: layered knowledge graph (Math Academy style), pan & zoom ----------
 let CAM=null,SEL=null,MAPDIM=null,LAYOUT=null;
 // positions: from the build when they fit this course (lib.js mapGrid), else worked out here
-function mapLayout(){if(LAYOUT)return LAYOUT;const g=MAPX&&MAPX.y&&MAPX.k===mapKey(T)?MAPX:mapGrid(T,STR),P={};
+function mapLayout(){if(LAYOUT)return LAYOUT;const g=MAPX&&MAPX.r&&MAPX.k===mapKey(T)?MAPX:mapGrid(T,STR),P={};
   T.forEach((t,i)=>P[t.id]={...mapBox(t),x:g.x[i],y:g.y[i]});return LAYOUT={P,g,W:g.w,H:g.h}}
 const ancestors=id=>{const o=new Set,st=[id];while(st.length)for(const p of TOP[st.pop()].pre)if(!o.has(p)){o.add(p);st.push(p)}return o};
 function sizeMap(){const wr=$('#mapwrap'),h=$('header').getBoundingClientRect().height;wr.style.height=Math.max(380,innerHeight-h)+'px'}
@@ -886,9 +886,9 @@ const nodeState=id=>learned(id)?(isDue(id)?'due':'mast'):S.t[id]?.st==='failed'?
 // The drawing is made once: every skill is an element whose colour follows its state, and all plain arrows are one shape (hundreds of separate ones were most of the wait).
 // Marked arrows, a chosen skill's chain and the way to a priority, are a second shape on top.
 const rnd2=x=>Math.round(x*100)/100;let MAPN=[],EDGES=null,NEAR=null;
-// from the edge of one skill to the edge of the next, leaving in the direction it is going
-const edgeD=(a,b,w)=>{const dx=(b.x-a.x)*.6,dy=b.y-a.y,p=(e,s,o)=>{const k=1/(Math.hypot(dx/(e.rx+o),dy/(e.ry+o))||1);return [e.x+s*dx*k,e.y+s*dy*k]},[x1,y1]=p(a,1,0),[x2,y2]=p(b,-1,2),sx=x2-x1,sy=y2-y1,tx=sx*.2,ty=sy*.5,l=Math.hypot(tx,ty)||1,ux=tx/l,uy=ty/l,k=.875*w,r=rnd2;
-  return [`M${r(x1)} ${r(y1)}C${r(x1+tx)} ${r(y1+ty)} ${r(x2-tx)} ${r(y2-ty)} ${r(x2)} ${r(y2)}`,`M${r(x2-ux*7*k-uy*4*k)} ${r(y2-uy*7*k+ux*4*k)}L${r(x2+ux*k)} ${r(y2+uy*k)}L${r(x2-ux*7*k+uy*4*k)} ${r(y2-uy*7*k-ux*4*k)}z`]};
+// from the top of one skill up into the bottom of the next
+const edgeD=(a,b,w)=>{const x1=a.x,y1=a.y-a.ry,x2=b.x,y2=b.y+b.ry+2,dy=(y1-y2)*.5,k=.875*w,r=rnd2;
+  return [`M${r(x1)} ${r(y1)}C${r(x1)} ${r(y1-dy)} ${r(x2)} ${r(y2+dy)} ${r(x2)} ${r(y2)}`,`M${r(x2-4*k)} ${r(y2+7*k)}L${r(x2)} ${r(y2-k)}L${r(x2+4*k)} ${r(y2+7*k)}z`]};
 const edgeSh=(E,c,w,o)=>E.length?`<g opacity="${o}"><path d="${E.map(e=>e[0]).join('')}" fill="none" stroke="var(${c})" style="stroke-width:${w>2?'calc(var(--ew)*1.7)':'var(--ew)'}" vector-effect="non-scaling-stroke"/><path d="${E.map(e=>e[1]).join('')}" fill="var(${c})"/></g>`:'';
 // the next n skills of the drawing; false once all are there
 function mapStep(n){const {P}=mapLayout();if(!$('#mN'))$('#cam').innerHTML='<g id="mE"></g><g id="mR"></g><g id="mN"></g>';const i=MAPN.length;if(i>=T.length)return false;
@@ -899,7 +899,7 @@ function mapStep(n){const {P}=mapLayout();if(!$('#mN'))$('#cam').innerHTML='<g i
 function mapLinks(P,g){if(EDGES)return;const A=[];NEAR=[];EDGES=[];
   T.forEach((t,i)=>{const b=A[i]=new Int32Array(BW),via=new Int32Array(BW);for(const p of t.pre){const j=TIX.get(p);bitOr(via,A[j]);bitOr(b,A[j]);b[j>>5]|=1<<(j&31)}
     for(const p of t.pre){const j=TIX.get(p);if(!(via[j>>5]>>>(j&31)&1))NEAR.push([p,t.id])}
-    for(const j of [g.m[i],g.l[i]])if(j>=0)EDGES.push([T[j].id,t.id,edgeD(P[T[j].id],P[t.id],1.5)])})}
+    for(const j of [g.m[i],g.l[i]])if(j>=0)EDGES.push([T[j].id,t.id,edgeD(P[T[j].id],P[t.id],1)])})}
 // colours, arrows and rings for how things stand now; done in the background too, while the map is hidden
 function paintMap(){const {P,g}=mapLayout();mapStep(T.length);
   setGrav();const gs=new Set(gravOn());
@@ -919,7 +919,7 @@ const hereCam=()=>focusCam(T.filter(x=>frontier(x.id)||isDue(x.id)).map(x=>x.id)
 let NOLB=[];
 function labels(){const {k,tx,ty}=CAM,m=150;if(k<NEARK)return;
   NOLB=NOLB.filter(([p,g])=>{const x=p.x*k+tx,y=p.y*k+ty;if(x<-m||y<-m||x>innerWidth+m||y>innerHeight+m)return true;g.insertAdjacentHTML('beforeend',nameSvg(p));return false})}
-const nameSvg=p=>`<text x="${p.x}" y="${p.y-(p.lines.length-1)*7+4.5}" text-anchor="middle" class="nt">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?14:0}">${l}</tspan>`).join('')}</text>`;
+const nameSvg=p=>`<text x="${p.x}" y="${p.y-(p.lines.length-1)*6.5+4}" text-anchor="middle" class="nt">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?13:0}">${l}</tspan>`).join('')}</text>`;
 // Further out than NEARK the names inside would be too small, so names of a fixed size are laid over the map, as many as fit without touching: ready lessons first, then the biggest topics.
 // Split lessons and word lists share their topic's name there. More appear on the way in.
 const NEARK=.62;let FAR=null;
@@ -929,7 +929,7 @@ function farNames(){const {k,tx,ty}=CAM,el=$('#mL');if(k>=NEARK){el.innerHTML=''
   const r=$('#mapwrap').getBoundingClientRect(),on=[],F=FAR.map(f=>[f,(f.ids.some(i=>MAPN[TIX.get(i)]._k.startsWith('front'))?1e4:0)+f.ids.length*20+f.c]).sort((a,b)=>b[1]-a[1]);
   for(const [f] of F){const x=f.x*k+tx,y=f.y*k+ty;if(x<-60||y<-40||x>r.width+60||y>r.height+40||on.some(o=>Math.abs(o.x-x)<o.f.w+f.w&&Math.abs(o.y-y)<o.f.h+f.h))continue;on.push({f,x,y})}
   el.innerHTML=on.map(({f,x,y})=>`<text text-anchor="middle">${f.l.map((l,i)=>`<tspan x="${rnd2(x)}" y="${rnd2(y+4+(i-(f.l.length-1)/2)*13)}">${l}</tspan>`).join('')}</text>`).join('')}
-function applyCam(){labels();farNames();$('#cam').style.setProperty('--ew',clamp(2.2*CAM.k,1.3,3)+'px');$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
+function applyCam(){labels();farNames();$('#cam').style.setProperty('--ew',clamp(CAM.k,.7,3)+'px');$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
 const FT=64,FB=()=>($('.maplegend')?.offsetHeight||0)+16;
 const fitK=()=>{const r=$('#mapwrap').getBoundingClientRect();return clamp(Math.min(r.width/MAPDIM.W,(r.height-FT-FB())/MAPDIM.H),.03,1.4)};
 function fitCam(){const r=$('#mapwrap').getBoundingClientRect(),k=fitK();CAM={k,tx:(r.width-MAPDIM.W*k)/2,ty:FT+(r.height-FT-FB()-MAPDIM.H*k)/2}}
@@ -961,10 +961,10 @@ const gravBtn=id=>{const g=gravOn(),on=g.includes(id);
   wr.addEventListener('keydown',e=>{if(e.target.closest('.mappanel')||!CAM)return;const g=e.target.closest('g.n');
     if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();selectNode(g.dataset.id);return}
     const st=70;let h=true;switch(e.key){case'ArrowLeft':CAM.tx+=st;break;case'ArrowRight':CAM.tx-=st;break;case'ArrowUp':CAM.ty+=st;break;case'ArrowDown':CAM.ty-=st;break;
-      case'+':case'=':zoomC(1.25);break;case'-':case'_':zoomC(.8);break;case'0':fitCam();break;case'Escape':if(SEL)selectNode(null);else h=false;break;default:h=false}
+      case'+':case'=':zoomC(1.25);break;case'-':case'_':zoomC(.8);break;case'0':fitCam();break;case'Escape':if(SEL){selectNode(null);break}location.hash='learn';return;default:h=false}
     if(h){e.preventDefault();applyCam()}});
   wr.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
-    if(m==='zin')zoomC(1.25);else if(m==='zout')zoomC(.8);else if(m==='fit'){fitCam();applyCam()}else if(m==='close')selectNode(null);
+    if(m==='zin')zoomC(1.25);else if(m==='zout')zoomC(.8);else if(m==='fit'){fitCam();applyCam()}else if(m==='close')selectNode(null);else if(m==='exit')location.hash='learn';
     else if(m==='me'){hereCam();applyCam()}});
   addEventListener('resize',()=>{if(!$('#v-map').hidden){sizeMap();if(CAM)labels()}})}
 
