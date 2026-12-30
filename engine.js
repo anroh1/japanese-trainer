@@ -9,7 +9,7 @@ const DEPTH={};for(const t of T)DEPTH[t.id]=t.pre.length?1+Math.max(...t.pre.map
 const KIDS={};T.forEach(t=>t.pre.forEach(p=>(KIDS[p]=KIDS[p]||[]).push(t.id)));
 const desc=id=>{const o=new Set,st=[id];while(st.length)for(const k of KIDS[st.pop()]||[])if(!o.has(k)){o.add(k);st.push(k)}return o};
 // multi-layer encompassing flow: product of weights along paths, max over paths
-const FLOW={};for(const t of T){const f={};const go=(id,w)=>{for(const [e,x] of Object.entries(TOP[id].enc)){const c=w*x;if(c>(f[e]||0)&&c>=.05){f[e]=c;go(e,c)}}};go(t.id,1);FLOW[t.id]=f}
+const FLOW={},ENCS={};for(const t of T)ENCS[t.id]=Object.entries(t.enc);for(const t of T){const f={};const go=(id,w)=>{for(const [e,x] of ENCS[id]){const c=w*x;if(c>(f[e]||0)&&c>=.05){f[e]=c;go(e,c)}}};go(t.id,1);FLOW[t.id]=f}
 const UP={};for(const t of T)for(const [e,w] of Object.entries(FLOW[t.id]))(UP[e]=UP[e]||{})[t.id]=w;
 
 const DAY=864e5,HR=36e5,KEY=MOD.key,EXAM=MOD.exam?new Date(MOD.exam).getTime():0,NOEX=!MOD.exam,MOCKN=MOD.mock?.name||'Mock exam';
@@ -66,12 +66,17 @@ const BSTR=BAL?(()=>{const ks=[...new Set(T.filter(t=>!t.vocab).map(t=>t.s))],fi
 const strandProg=()=>Object.fromEntries(Object.entries(BSTR).filter(([,v])=>v.length).map(([k,v])=>[k,v.filter(learned).length/v.length]));
 const begun=id=>typeof S!=='undefined'&&!!S.t[id]&&(S.t[id].st==='failed'||!!S.t[id].demoted);   // failed or un-mastered: it comes back whatever the balance
 const VBEF=(()=>{const o={},by={};for(const t of T)if(t.vocab){const l=by[t.fo]=by[t.fo]||[];o[t.id]=l.slice();l.push(t.id)}return o})();   // each word lesson's earlier ones in the same group
-function heldBack(){const held=new Set;if(!BAL)return held;const P=strandProg(),V=Object.values(P);if(!V.length)return held;const min=Math.min(...V),un=p=>!learned(p),need=new Set;
+// sets of lessons as bits, one per place in T: joining and counting them costs next to nothing
+const TIX=new Map(T.map((t,i)=>[t.id,i])),BW=(T.length>>5)+1,bitOr=(a,b)=>{for(let i=0;i<BW;i++)a[i]|=b[i]},pop32=v=>{v-=v>>>1&0x55555555;v=(v&0x33333333)+(v>>>2&0x33333333);return Math.imul(v+(v>>>4)&0x0f0f0f0f,0x01010101)>>>24};
+const bitN=(a,m)=>{let n=0;for(let i=0;i<BW;i++)n+=pop32(m?a[i]&m[i]:a[i]);return n},bitSet=ids=>{const b=new Int32Array(BW);for(const id of ids){const i=TIX.get(id);b[i>>5]|=1<<(i&31)}return b};
+const BMASK=Object.fromEntries(Object.entries(BSTR).map(([k,v])=>[k,bitSet(v)]));
+function heldBack(){const held=new Set;if(!BAL)return held;const P=strandProg(),V=Object.values(P);if(!V.length)return held;const min=Math.min(...V),un=p=>!learned(p),need=new Int32Array(BW),memo={};
   // what a lesson still needs: everything unlearned under it, plus the numbered word lessons that come before those
-  const under=id=>{const o=new Set([id]),q=[id];while(q.length){const t=TOP[q.pop()],ps=t.vocab?[...t.pre,...VBEF[t.id]]:t.pre;for(const p of ps)if(un(p)&&!o.has(p)){o.add(p);q.push(p)}}return o};
+  const under=id=>{let b=memo[id];if(b)return b;b=memo[id]=bitSet([id]);const t=TOP[id];for(const p of t.pre)if(un(p))bitOr(b,under(p));if(t.vocab)for(const p of VBEF[id])if(un(p))bitOr(b,under(p));return b};
   // the furthest-behind strand's next lesson: of those it could go for, the one that pushes the other strands ahead least
-  for(const k of Object.keys(P))if(P[k]===min){let b=null;for(const id of BSTR[k])if(un(id)){const u=under(id),top=Math.max(...Object.keys(P).filter(j=>j!==k).map(j=>P[j]+BSTR[j].filter(x=>u.has(x)).length/BSTR[j].length),0);if(!b||top<b.top-1e-9||(top<b.top+1e-9&&u.size<b.u.size))b={u,top}}if(b)b.u.forEach(x=>need.add(x))}
-  for(const t of T){const k=strandOf(t.id);if(frontier(t.id)&&P[k]-min>Math.max(BAL,1.5/BSTR[k].length)&&!need.has(t.id)&&!begun(t.id)&&!GRAV.has(t.id))held.add(t.id)}
+  for(const k of Object.keys(P))if(P[k]===min){let b=null;for(const id of BSTR[k])if(un(id)){const u=under(id),top=Math.max(...Object.keys(P).filter(j=>j!==k).map(j=>P[j]+bitN(u,BMASK[j])/BSTR[j].length),0),n=bitN(u);if(!b||top<b.top-1e-9||(top<b.top+1e-9&&n<b.n))b={u,top,n}}if(b)bitOr(need,b.u)}
+  const has=id=>{const i=TIX.get(id);return need[i>>5]>>>(i&31)&1};
+  for(const t of T){const k=strandOf(t.id);if(frontier(t.id)&&P[k]-min>Math.max(BAL,1.5/BSTR[k].length)&&!has(t.id)&&!begun(t.id)&&!GRAV.has(t.id))held.add(t.id)}
   return held}
 //</balance>
 // Learning speed per learner-topic (TMAW ch. 29). A new topic starts from its neighbourhood: its learned prerequisites (weighted double)
@@ -84,7 +89,7 @@ function speedOf(id){const s=st(id);if(s.speed)return s.speed;let a=0,n=0;const 
 // (kp.key) or per topic (t.key). Otherwise they're the prerequisites the topic actually practises (encompassing weight > 0), or all of them.
 function keyPre(id,k){const t=TOP[id],kp=k!=null?t.kp[k]:null,x=(kp&&kp.key)||t.key;if(x)return x.filter(p=>TOP[p]);const w=t.pre.filter(p=>(t.enc[p]||0)>0);return w.length?w:t.pre.slice()}
 // Core topics (TMAW ch. 32): the more of the course is built on a topic, the earlier it should be learned, so it gets the most layering and review.
-const CORE={};for(const t of T)CORE[t.id]=desc(t.id).size;
+const CORE={};{const B=[];for(let i=T.length-1;i>=0;i--){const b=B[i]=new Int32Array(BW);for(const k of KIDS[T[i].id]||[]){const j=TIX.get(k);bitOr(b,B[j]);b[j>>5]|=1<<(j&31)}CORE[T[i].id]=bitN(b)}}   // how many skills are built on each, straight or through others
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 // Evidence: right answers on a skill you haven't mastered (placement, mock test) count towards placing it,
 // and flow down to the simpler skills it contains. At 1 the skill is placed.
@@ -147,7 +152,7 @@ const knocks=(id,raw,t=Date.now())=>Object.entries(FLOW[id]||{}).filter(([e,w])=
 const revSize=id=>clamp(Math.ceil(TOP[id].kp.reduce((a,k)=>a+kpBest(k),0)/5),3,5);
 const revWL=n=>n<=3?3:Math.ceil(n/2)+1;
 // reviews done back to back since the last lesson, quiz or mock (question entries don't break the run)
-function revRun(){let n=0;for(let i=S.log.length-1;i>=0;i--){const k=S.log[i].k;if(k==='q'||k==='diag')continue;if(k==='review'){n++;continue}break}return n}
+function revRun(){let n=0;for(let i=S.log.length-1;i>=0;i--){const k=S.log[i].k;if(k==='q'||k==='diag'||k==='story')continue;if(k==='review'){n++;continue}break}return n}
 // lessons done back to back since the last review or quiz
 const FIX_MAX=3;   // a stuck lesson queues at most this many repair reviews, the most faded first (our choice)
 const LES_CAP=3,BACKLOG=5;   // our choice
@@ -157,8 +162,8 @@ function lesRun(){let n=0;for(let i=S.log.length-1;i>=0;i--){const k=S.log[i].k;
 function revSince(){let n=0;for(let i=S.log.length-1;i>=0;i--){const k=S.log[i].k;if(k==='review')n++;else if(k==='lesson')break}return n}
 const revNeed=n=>clamp(Math.floor(n/(2*BACKLOG)),1,REV_CAP);
 // Word lessons: a long word list is cut into (1/3), (2/3)…; only the next one is offered. A catch-up one (its lesson is already mastered and nothing still to learn needs it) goes after the lessons that lead somewhere new.
-const queued=id=>{const t=TOP[id];return !!t.vocab&&T.slice(0,T.indexOf(t)).some(y=>y.vocab&&y.fo===t.fo&&!learned(y.id)&&!cool(y.id))};
-const catchUp=id=>TOP[id].vocab&&learned(TOP[id].fo)&&!T.some(y=>y.pre.includes(id)&&!learned(y.id))?1:0;
+const queued=id=>!!TOP[id].vocab&&VBEF[id].some(y=>!learned(y)&&!cool(y));
+const catchUp=id=>TOP[id].vocab&&learned(TOP[id].fo)&&!(KIDS[id]||[]).some(y=>!learned(y))?1:0;
 const open1=id=>frontier(id)&&!cool(id)&&!queued(id)&&!(S.t[id]?.st==='failed'&&TOP[id].pre.some(p=>S.remed.includes(p)));   // stuck twice: its repair reviews come first
 let HELD=new Set;   // refreshed by nextTask; lessons waiting for the other strands. If a failed lesson's pause leaves nothing else, they open again
 // New learning settles during sleep. So at most STACK new lessons on top of one another in a day (one more for a learner who rarely slips), then the day's lessons
@@ -214,19 +219,22 @@ function splitCarry(s){// TCARRY: [from,to,at] = a lesson finished before `at` a
   if(typeof TSPLIT==='undefined')return;for(const [id,parts] of Object.entries(TSPLIT)){const x=s.t[id];if(!x||x.st!=='learned'||(x.last||0)>=((typeof TSPLIT_AT!=='undefined'&&TSPLIT_AT[id])||0))continue;for(const p of parts)if(TOP[p]&&!s.t[p])s.t[p]=JSON.parse(JSON.stringify(x))}}
 // XP rules v2 (14 Dec 2026): a lesson pays XP.lessonPart per part, however many questions it took. Older history paid 1 per right answer,
 // so each lesson attempt's question XP is trimmed to that allowance. Running it again changes nothing, so every device and every merge can apply it.
+// An unfinished run on a skill already learned is a review: up to 5 questions, 1 XP each.
 function deflateXP(y){if(!y||!Array.isArray(y.log))return y;const L=y.log,nextT={},term=[],used={};let cut=0,copied=false;
   for(let i=L.length-1;i>=0;i--){const l=L[i];if(l.k==='lesson'||l.k==='lessonfail'||l.k==='review')nextT[l.id]=[l.k,i];else if(l.k==='q')term[i]=nextT[l.id]||['open',-1]}
   for(let i=0;i<L.length;i++){const l=L[i];if(l.k!=='q'||!TOP[l.id]||!term[i]||term[i][0]==='review')continue;
-    const key=l.id+'|'+term[i][1],allow=XP.lessonPart*(TOP[l.id].kp0||TOP[l.id].kp.length),have=used[key]||0,keep=Math.max(0,Math.min(l.xp||0,allow-have));used[key]=have+keep;
+    const key=l.id+'|'+term[i][1],allow=Math.max(XP.lessonPart*(TOP[l.id].kp0||TOP[l.id].kp.length),term[i][0]==='open'&&y.t?.[l.id]?.st==='learned'?5*XP.reviewQ:0),have=used[key]||0,keep=Math.max(0,Math.min(l.xp||0,allow-have));used[key]=have+keep;
     if(keep!==(l.xp||0)){if(!copied){y.log=L.map(e=>({...e}));copied=true}y.log[i].xp=keep;cut+=(l.xp||0)-keep}}
   const sum=y.log.reduce((a,l)=>a+(l.xp||0),0);
   if((y.xpv||0)<2){y.xp=y.log.length<500?sum:Math.max(sum,(y.xp||0)-cut);y.xpv=2}else if(y.log.length<500)y.xp=sum;return y}
 // Past tasks are four fifths of the saved text and never change once stored, so each one's text is kept: a save then only writes out the rest.
 const PJ=new WeakMap,pjOf=r=>{let j=PJ.get(r);if(!j)PJ.set(r,j=JSON.stringify(r));return j};
-const textS=()=>{const {past,...r}=S;return past&&past.length?JSON.stringify(r).slice(0,-1)+',"past":['+past.map(pjOf).join(',')+']}':JSON.stringify(S)};
-const keepS=()=>{try{localStorage.setItem(KEY,textS())}catch(e){}};
+const textS=(past=S.past)=>{const {past:_,...r}=S;return past&&past.length?JSON.stringify(r).slice(0,-1)+',"past":['+past.map(pjOf).join(',')+']}':JSON.stringify(past?{...r,past}:r)};
+// storage full: the oldest past tasks are left out of this device's copy first. If even that doesn't fit, say so
+const keepS=()=>{let p=S.past||[];for(;;){try{localStorage.setItem(KEY,textS(p));return}catch(e){if(!p.length)break;p=p.slice(Math.ceil(p.length/2))}}
+  if(!db)syncMsg('Your progress can\'t be saved on this device: its storage is full or switched off.')};
 // The phone apps send the whole progress file each time, so inside a task they send at most once a minute (our choice); it goes at once when the task ends or the app is left. This device has every answer either way.
-const inTask=()=>!!cur&&!cur.done&&!/^(msg|past|preview|phub|plres)$/.test(cur.type);let sentAt=0;
+const inTask=()=>!!cur&&!cur.done&&!/^(msg|past|preview|phub|plres)$/.test(cur.type)||!!document.querySelector('#rddlg[open]');let sentAt=0;
 const sendIn=ms=>db&&db.merges&&inTask()?Math.max(ms,sentAt+6e4-Date.now()):ms;
 function save(){S.updated=Date.now();keepS();dirty=true;if(!tries)later(sendIn(500))}
 // one formatter per style, kept: toLocale…String builds a new one on every call, which was up to half of the time to draw Learn
@@ -238,11 +246,12 @@ function forCloud(x){const y=JSON.parse(JSON.stringify(x));if(!y.past||!y.past.l
   for(let i=P.length-1;i>=0;i--){left-=bytes(P[i])+1;if(left<0)break;y.past.unshift(P[i])}return y}
 // Take in what another device saved. A newer copy is never overwritten: every save reads and merges first (GDB.merges: the phone apps' own set() already does).
 function takeIn(r){if(!r||!r.state)return;const m=merge(S,normalize(JSON.parse(JSON.stringify(r.state))));if(sig(m)===sig(S))return;S=m;keepS();if(!cur)route();else header()}
-const within=p=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j({code:'timeout'}),15000))]);
+// a phone app's save reads the whole file and sends it back, each with its own 20-second limit: calling that failed after 15 sent it all again
+const within=(p,ms=15000)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j({code:'timeout'}),ms))]);
 let tries=0;const later=ms=>{clearTimeout(stimer);stimer=setTimeout(push,ms)};   // one timer, so failed saves can't pile up
 async function push(){if(!db||writing||!dirty)return;writing=true;dirty=false;sentAt=Date.now();clearTimeout(stimer);
   try{if(!db.merges){const s=await within(db.doc(DOC).get());takeIn(s.exists?s.data():null)}
-    await within(db.doc(DOC).set({state:db.merges?JSON.parse(JSON.stringify(S)):forCloud(S),updated:S.updated}));tries=0;syncMsg(`Saved to your account at ${hhmm(Date.now())}.`)}
+    await within(db.doc(DOC).set({state:db.merges?JSON.parse(JSON.stringify(S)):forCloud(S),updated:S.updated}),db.merges?70000:15000);tries=0;syncMsg(`Saved to your account at ${hhmm(Date.now())}.`)}
   catch(e){dirty=true;tries++;syncMsg(`Not saved to your account yet (${e&&e.code||'error'}); retrying. Your progress is kept on this device meanwhile.`)}
   writing=false;if(dirty)later(tries?Math.min(3e5,5000*2**(tries-1)):sendIn(300))}
 async function pull(){if(!db||db.merges||writing||dirty)return;try{const s=await within(db.doc(DOC).get());if(!dirty)takeIn(s.exists?s.data():null)}catch(e){}}
@@ -250,15 +259,17 @@ addEventListener('online',()=>{if(dirty){tries=0;push()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
 // merge two progress states so neither device's work is ever dropped
 // a reset stamps S.reset; merging drops anything either side did before the newest reset
-function sinceReset(x,R){if(!x||(x.reset||0)>=R)return x;const y=JSON.parse(JSON.stringify(x));y.reset=R;
+// a copy to change; past tasks never change, so they are shared, not copied (four fifths of the text)
+const copyS=x=>{const {past,...r}=x,y=JSON.parse(JSON.stringify(r));if(past)y.past=past;return y};
+function sinceReset(x,R){if(!x||(x.reset||0)>=R)return x;const y=copyS(x);y.reset=R;
   for(const id of Object.keys(y.t||{}))if(Math.max(y.t[id].last||0,y.t[id].demoted||0,y.t[id].failAt||0,y.t[id].evAt||0)<R)delete y.t[id];
   for(const f of ['log','miss','flags','past','talk','mon'])y[f]=(y[f]||[]).filter(l=>l.t>=R);
   {const did=new Set(y.log.map(l=>l.id));for(const id of Object.keys(y.t||{}))if(y.t[id].st==='learned'&&!did.has(id))delete y.t[id]}   // only refreshed by a newer lesson's credit: not learned since the reset
   y.xp=y.log.reduce((s,l)=>s+(l.xp||0),0);y.dx=Object.fromEntries(Object.entries(y.dx||{}).filter(([k])=>dayT(k)>R));y.diag=y.log.some(l=>l.k==='diag')?y.diag:0;y.remed=(y.remed||[]).filter(id=>y.t[id]);y.recent=[];y.read=null;y.st=Object.fromEntries(Object.entries(y.st||{}).filter(([,v])=>v.t>=R));y.grav=Object.fromEntries(Object.entries(y.grav||{}).filter(([,g])=>g.at>=R));if(y.pl&&(y.pl.t0||0)<R)y.pl=null;
   if(y.updated<R)y.updated=0;return y}
-function merge(a,b){const R=Math.max(a?.reset||0,b?.reset||0);a=sinceReset(a,R);b=sinceReset(b,R);if(a)a=deflateXP(JSON.parse(JSON.stringify(a)));if(b)b=deflateXP(JSON.parse(JSON.stringify(b)));
+function merge(a,b){const R=Math.max(a?.reset||0,b?.reset||0);a=sinceReset(a,R);b=sinceReset(b,R);if(a)a=deflateXP(copyS(a));if(b)b=deflateXP(copyS(b));
   if(!a||!a.updated)return normalize(b);if(!b||!b.updated)return normalize(a);
-  const [nw,ol]=(a.updated>=b.updated)?[a,b]:[b,a],o=normalize(JSON.parse(JSON.stringify(nw)));
+  const [nw,ol]=(a.updated>=b.updated)?[a,b]:[b,a],o=normalize(copyS(nw));
   for(const [id,x] of Object.entries(ol.t||{})){if(!TOP[id])continue;const y=o.t[id];
     const rank=z=>z?(z.st==='learned'?2:z.st==='failed'?1:0):-1;
     const dem=(z,w)=>!!(z&&z.demoted&&z.demoted!==w?.demoted&&z.demoted>=(w?.last||0));   // the same un-mastering on both sides decides nothing
@@ -279,16 +290,22 @@ function merge(a,b){const R=Math.max(a?.reset||0,b?.reset||0);a=sinceReset(a,R);
   if(typeof rdMerge==='function'&&(a.read||b.read))o.read=rdMerge(a.read,b.read);  // reading-speed trainer (read/store.js): per-item, per-device merge
   {o.grav={...(a.grav||{})};for(const [id,g] of Object.entries(b.grav||{}))if(!o.grav[id]||g.at>o.grav[id].at)o.grav[id]=g}
   o.reset=R;o.updated=Math.max(a.updated,b.updated);return o}
-const sig=x=>JSON.stringify([x.reset||0,Object.keys(x.t).sort().map(k=>[k,x.t[k].st,x.t[k].last]),x.log.length,x.xp,(x.flags||[]).map(f=>f.uat||0),(x.past||[]).map(r=>r.t),(x.talk||[]).map(r=>r.t),(x.mon||[]).map(r=>r.t),(x.remed||[]).slice().sort(),Object.entries(x.grav||{}).map(([k,g])=>k+g.at+(g.on?1:0)).sort(),x.read?.at||0,Object.entries(x.dx||{}).sort((p,q)=>p[0]<q[0]?-1:1),x.dxv||0,Object.entries(x.st||{}).map(([k,v])=>k+v.t+(v.rt?'r'+v.rt:'')).sort()]);
+const sig=x=>JSON.stringify([x.reset||0,Object.keys(x.t).sort().map(k=>[k,x.t[k].st,x.t[k].last,x.t[k].evAt||0]),x.diag||0,x.pl?[x.pl.t0||0,(x.pl.a||[]).length,x.pl.done||0]:0,(x.miss||[]).map(m=>m.t),x.log.length,x.xp,(x.flags||[]).map(f=>f.uat||0),(x.past||[]).map(r=>r.t),(x.talk||[]).map(r=>r.t),(x.mon||[]).map(r=>r.t),(x.remed||[]).slice().sort(),Object.entries(x.grav||{}).map(([k,g])=>k+g.at+(g.on?1:0)).sort(),x.read?.at||0,Object.entries(x.dx||{}).sort((p,q)=>p[0]<q[0]?-1:1),x.dxv||0,Object.entries(x.st||{}).map(([k,v])=>k+v.t+(v.rt?'r'+v.rt:'')).sort()]);
+// the same course open in a second tab: take in what that one saves, so the last to save doesn't undo the other
+addEventListener('storage',e=>{if(e.key!==KEY||!e.newValue)return;try{const m=merge(S,normalize(JSON.parse(e.newValue)));if(sig(m)===sig(S))return;S=m;if(!cur)route();else header()}catch(_){}});
 addEventListener('pagehide',()=>{if(dirty){clearTimeout(stimer);push()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty){clearTimeout(stimer);push()}});
 try{const l=localStorage.getItem(KEY);if(l)S=normalize(JSON.parse(l))}catch(e){}
 
 // ---------- UI ----------
 const $=s=>document.querySelector(s);
+// writes a panel only when it has changed, so an unchanged one keeps its focus and costs nothing
+const setH=(e,h)=>{if(e._h===h)return;e._h=h;e.innerHTML=h};
 let cur=null,NT=null,tick=null,lastRaw=null;
 function fmtDur(ms){if(ms<=0)return 'now';const h=ms/HR;return h<1?`${Math.ceil(ms/6e4)} min`:h<48?`${Math.round(h)} h`:`${Math.round(h/24)} d`}
-function header(){const d=EXAM-Date.now();$('#countdown').innerHTML=NOEX?'':d>0?`${WHAT} in <b>${Math.floor(d/DAY)} d ${Math.floor(d%DAY/HR)} h</b>`:`${WHAT} day`;$('#xpday').textContent=xpDays()[dk(Date.now())]||0}
+// after the day itself the date says "was", not "today"
+const examDay=()=>dk(Date.now())===dk(EXAM)?`${WHAT} day`:`${WHAT} was ${fmtD('day',EXAM)}`;
+function header(){const d=EXAM-Date.now();setH($('#countdown'),NOEX?'':d>0?`${WHAT} in <b>${Math.floor(d/DAY)} d ${Math.floor(d%DAY/HR)} h</b>`:examDay());$('#xpday').textContent=xpDays()[dk(Date.now())]||0}
 function syncWarn(){if(syncState==='local'&&(location.port==='8790'||typeof OFFLINE_APP!=='undefined'))return `<div class="fb ok" role="status"><h4>Offline copy</h4><p style="margin:.3em 0">Progress is saved on this device, with no internet needed. To carry it to the online trainer, press <b>Copy progress</b> below and <b>Import</b> it there; it works the other way round too, and the import merges, so nothing is lost.</p></div>`;return syncState==='local'?`<div class="fb no" role="status"><h4>This page isn't saving to your account</h4><p style="margin:.3em 0">Progress here stays on this device only, so it won't match what you see elsewhere. Open the trainer from claude.ai while signed in to use your synced progress. To bring this device's work across, press <b>Copy progress</b> below, then <b>Import</b> it on the synced page; the import merges, so nothing is lost.</p></div>`:''}
 // ---------- Learn page (Math Academy layout) ----------
 const GOAL=60;
@@ -316,7 +333,7 @@ function sideHTML(){const m=xpDays(),today=mid(Date.now()),n=T.filter(x=>learned
 // (its last prerequisite was learned, or it was un-mastered); a review's is when it fell due.
 // At most LIST_CAP items: up to 3 lessons when reviews are due, the rest reviews; spare slots go to the other kind.
 function openedAt(id){const s=S.t[id];let t=s?.demoted||0;const pre=new Set(TOP[id].pre);
-  if(TOP[id].vocab){const b=T.slice(0,T.indexOf(TOP[id])).filter(y=>y.vocab&&y.fo===TOP[id].fo).pop();if(b)pre.add(b.id)}   // part 2 opens when part 1 is learned, not when part 1 opened
+  if(TOP[id].vocab){const b=VBEF[id].at(-1);if(b)pre.add(b)}   // part 2 opens when part 1 is learned, not when part 1 opened
   if(pre.size)for(const l of S.log)if((l.k==='lesson'||l.k==='diag')&&pre.has(l.id)&&l.t>t)t=l.t;return t}
 function taskList(){const t=Date.now();NT=nextTask();if(NT.type==='quiz')return [{type:'quiz'}];
   // lessons oldest-opened first; among lessons that opened together, a different strand from the last task first (non-interference),
@@ -363,18 +380,19 @@ function histHTML(){const items=[],pend={};for(const l of S.log){if(l.k==='q'){p
 function autoWords(){if(!MOD.lang)return 0;let n=0;for(const t of T)if(t.vocab&&frontier(t.id)){const k=lgKnown(t.id);if(!k.every(Boolean))continue;
     const w=[...new Set(k)].map(x=>S.t[x]||{rep:1,mem:1,last:Date.now(),speed:1}).reduce((a,b)=>dueOf(b)<dueOf(a)?b:a);S.t[t.id]={st:'learned',rep:w.rep,mem:w.mem,last:w.last,speed:w.speed,fails:{},failAt:0};n++}return n}
 const dueOf=s=>s.last+ivlOf(s)*Math.log2(Math.max(s.mem,.001)/.5)*DAY;
-function renderNext(){if(!cur&&autoWords())save();header();const run=!!cur;$('#v-learn').classList.toggle('running',run);if(run){$('#next').innerHTML='';$('#hist').innerHTML='';return}
-  $('#side').innerHTML=sideHTML();let h=syncWarn();
+let LISTED=[];
+function renderNext(){if(!cur&&autoWords())save();header();const run=!!cur;$('#v-learn').classList.toggle('running',run);if(run){setH($('#next'),'');setH($('#hist'),'');return}
+  setH($('#side'),sideHTML());let h=syncWarn();
   if(PLF&&((S.pl&&!S.pl.done)||(!S.diag&&!S.pl)))h+=plCard();else if(!PLF&&!MOD.noDiag&&!S.diag&&!T.some(x=>learned(x.id)))h+=`<div class="next"><span class="kind">Start here</span><h2>Find your starting point</h2><p class="why">A short adaptive placement check, one question per skill. A wrong answer gets a second question; miss that too and the skill goes into your lessons, but the check still tests what's built on it. <b>I don't know</b> skips the skill and everything built on it, so use it rather than guessing.</p><div class="row"><button class="btn go" data-a="diag">Start placement check</button><button class="btn ghost" data-a="skipdiag">Skip, start from lesson 1</button></div></div>`;
-  const L=taskList();
+  const L=LISTED=taskList();
   if(NT&&NT.type==='wait')h+=`<p class="note">Take a short break from "${TOP[NT.id].n}" before retrying it: a pause lets the first attempt settle.</p>`;
   h+=L.length?L.map(taskCard).join(''):`<div class="next"><span class="kind">All caught up</span><h2>Nothing is due right now</h2><p class="why">Every skill you've learned is still fresh. Practice in the Practice hub below, or come back later.</p></div>`;
   const n=nLearned();h+=`<h3 class="sec">Optional</h3>`+''+mkCard()+(DRL.length?`<button class="task" data-a="phub"><span class="th"><span class="tt"><span class="ic" aria-hidden="true">∞</span>Practice hub</span><span class="tx">${PSEC?PSEC.length+' areas':DRL.length+' drills'}</span></span><span class="tname">${MOD.phubDesc||'Free practice drills. Nothing is recorded.'}</span></button>`:'')+(PLF?(S.diag||S.pl?.done?`${S.pl?.done?'<button class="task" data-a="plres"><span class="th"><span class="tt"><span class="ic" aria-hidden="true">◷</span>Placement results</span></span></button>':''}${!S.pl||S.pl.done?'<button class="task" data-a="place"><span class="th"><span class="tt"><span class="ic" aria-hidden="true">◷</span>'+(S.pl?'Retake the placement test':'Placement test')+'</span></span><span class="tname">Skills already mastered are left out.</span></button>':''}`:''):!MOD.noDiag&&(S.diag||n)&&T.some(x=>!learned(x.id))?`<button class="task" data-a="diag"><span class="th"><span class="tt"><span class="ic" aria-hidden="true">◷</span>Placement check</span><span class="tx">1 XP per skill</span></span><span class="tname">Skip lessons for skills you already know. Skills you've mastered are left out.</span></button>`:'')+ext('optional');
-  $('#next').innerHTML=h;$('#hist').innerHTML=histHTML()}
+  setH($('#next'),h);setH($('#hist'),histHTML())}
 // ---------- Course page ----------
-function renderCourse(){const keys=Object.keys(STR);let firstOpen=keys.findIndex(k=>T.some(t=>t.s===k&&!learned(t.id)));
-  $('#course').innerHTML=`<h2>Course</h2><p class="note">${T.filter(x=>learned(x.id)).length} of ${T.length} topics mastered</p>`+keys.map((k,ui)=>{const ts=T.filter(t=>t.s===k),n=ts.filter(t=>learned(t.id)).length;
-    return `<details class="unit" data-s="${k}" ${(CUNIT?k===CUNIT:ui===firstOpen)?'open':''}><summary><span class="un">${ui+1}.</span><span class="ut">${STR[k]}</span><span class="ubar"><i style="width:${n/ts.length*100}%"></i></span><span class="uc">${n}/${ts.length} topics</span></summary><ol class="topics">${ts.map((t,ti)=>{const s=S.t[t.id],c=learned(t.id)?(isDue(t.id)?'due':'full'):s?.st==='failed'?'half':frontier(t.id)?'open':'';
+function renderCourse(){setH($('#course'),courseHTML());const o=CUNIT||Object.keys(STR).find(k=>T.some(t=>t.s===k&&!learned(t.id)));document.querySelectorAll('#course .unit').forEach(d=>{d.open=d.dataset.s===o})}
+function courseHTML(){const keys=Object.keys(STR);return `<h2>Course</h2><p class="note">${T.filter(x=>learned(x.id)).length} of ${T.length} topics mastered</p>`+keys.map((k,ui)=>{const ts=T.filter(t=>t.s===k),n=ts.filter(t=>learned(t.id)).length;
+    return `<details class="unit" data-s="${k}"><summary><span class="un">${ui+1}.</span><span class="ut">${STR[k]}</span><span class="ubar"><i style="width:${n/ts.length*100}%"></i></span><span class="uc">${n}/${ts.length} topics</span></summary><ol class="topics">${ts.map((t,ti)=>{const s=S.t[t.id],c=learned(t.id)?(isDue(t.id)?'due':'full'):s?.st==='failed'?'half':frontier(t.id)?'open':'';
       return `<li><button class="topic" data-a="prev" data-id="${t.id}"><span class="dot ${c}" aria-hidden="true"></span><span class="tn">${ui+1}.${ti+1}.</span><span>${t.n}</span><span class="ts">${t.rec&&!learned(t.id)?'recommended · ':''}${c==='full'?'mastered':c==='due'?'review due':c==='half'?'paused':c==='open'?'ready':'locked'}</span></button></li>`}).join('')}</ol></details>`}).join('')+
     `<div class="legend" style="margin-top:14px"><span><span class="dot full"></span> mastered</span><span><span class="dot due"></span> review due</span><span><span class="dot open"></span> ready to learn</span><span><span class="dot half"></span> paused</span><span><span class="dot"></span> locked</span></div>`+flagList()}
 function flagList(){const fl=(S.flags||[]).filter(f=>!f.undone&&f.t>Date.now()-7*864e5).slice().reverse();if(!fl.length)return '';
@@ -572,7 +590,8 @@ const shownFirst=(q,c)=>typeof lgReady!=='function'||lgReady(q,c);
 function prodQ(gen,c,id){if(hasProd(id))for(let i=0;i<14;i++){const q=lgProd(gen(),id);if(q&&shownFirst(q,c)&&!(c.seen||(c.seen=[])).includes(q.q)&&(i>8||!clash(c,q)))return qShown(c,q)}return freshQ(gen,c)}
 // two separate days with every produced answer right, before a topic's reviews may spread out
 const PROD_DAYS=2,PROD_REP=2,dayKey=t=>new Date(t).toLocaleDateString('sv'),prodHeld=id=>hasProd(id)&&(S.t[id]?.pd||[]).length<PROD_DAYS&&canProd(id);
-const CANP={};function canProd(id){if(!(id in CANP)){CANP[id]=false;for(const k of TOP[id].kp){for(let i=0;i<10&&!CANP[id];i++){try{if(lgProd(k.g(),id))CANP[id]=true}catch(e){}}}}return CANP[id]}
+// The build works this out for the whole course (precompute.js); without its list each lesson is tried the first time it matters.
+const CANP=PRODS?Object.fromEntries(T.map(t=>[t.id,PRODS.has(t.id)])):{};function canProd(id){if(!(id in CANP)){CANP[id]=false;for(const k of TOP[id].kp){for(let i=0;i<10&&!CANP[id];i++){try{if(lgProd(k.g(),id))CANP[id]=true}catch(e){}}}}return CANP[id]}
 function prodNote(c,q,ok){if(q.prod){c.pr=(c.pr||0)+1;if(!ok||q._cue)c.prX=(c.prX||0)+1}}
 function prodDone(c){if(!c.pr||c.prX)return;const s=st(c.id),d=dayKey(Date.now());s.pd=[...new Set([...(s.pd||[]),d])].slice(-PROD_DAYS)}
 // Retrieve first, hint second: the first letter of a gap appears only after a try that didn't match (which may be another good word) or an empty Check. Right after that counts, but not as a clean production.
@@ -629,7 +648,7 @@ const KNOW_NEED=2,canKnow=c=>{const t=TOP[c.id],s=S.t[c.id]||{};if(t.vocab)retur
 const knowQ=c=>{const n=TOP[c.id].kp.length;return prodQ(TOP[c.id].kp[n-1-c.kn.i%n].g,c,c.id)};
 function knowMark(c,ok){if(ok){const half=c.q.kind==='mcq'||hinted(c.q);c.kn.p+=half?.5:1;if(half)c.kn.mc=1}else{c.kn.x=1;st(c.id).knAt=Date.now()}c.kn.i++}
 function knowNext(c){const t=TOP[c.id];c.fb='';c.tl=Date.now();
-  if(c.kn.x){c.kn=null;c.ph='teach';render();return}
+  if(c.kn.x){c.kn=null;c.pr=c.prX=0;c.ph='teach';render();return}
   if(c.kn.i<t.kp.length||c.kn.p<KNOW_NEED){c.ph='q';c.qn++;c.q=knowQ(c);render();return}
   const s=st(c.id);s.speed=s.speed||speedOf(c.id);prodDone(c);rep(c.id,1,1);s.at=0;s.cond=c.kn.mc?1:0;s.fails={};   // at 0: not new learning, so it doesn't use up the day's depth
   S.recent.push(t.s);S.recent=S.recent.slice(-4);addLog('lesson',c.id,1,doneXP(c.id));pastSave(c,'lesson');save();
@@ -805,7 +824,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
     if(ex){ex.undone=!ex.undone;ex.uat=Date.now()}else{r.uat=Date.now();S.flags.push(r);if(S.flags.length>60)S.flags.splice(0,S.flags.length-60);b.dataset.ft=r.t}
     const on=!(ex&&ex.undone);save();b.textContent=on?'Flagged for Claude to check · click to undo':'Flag removed · answer looks wrong?';return}
   if(a==='unflag'){const x=(S.flags||[]).find(x=>String(x.t)===b.dataset.ft);if(x){x.undone=true;x.uat=Date.now();save();renderCourse()}return}
-  if(a==='cside'){if(CSIDE){CSIDE=false;location.hash='course'}else{const kb=b.matches(':focus-visible');CSIDE=true;$('#side').innerHTML=sideHTML();if(kb)$('#side .cbtn').focus({preventScroll:true})}return}
+  if(a==='cside'){if(CSIDE){CSIDE=false;location.hash='course'}else{const kb=b.matches(':focus-visible');CSIDE=true;setH($('#side'),sideHTML());if(kb)$('#side .cbtn').focus({preventScroll:true})}return}
   if(a==='csec'){CSIDE=false;CUNIT=b.dataset.s;location.hash='course';return}
   if(a==='quit'&&cur?.type==='preview'&&!cur.back&&cur.from==='course'){CUNIT=TOP[cur.id].s;cur=null;render();location.hash='course';return}   // a preview opened from the Course page closes back to it
   if(a==='quit'||a==='done'){const back=cur&&cur.type==='past'?cur.y:0;cur=cur?.type==='preview'&&cur.back||null;render();window.scrollTo(0,back||0);return}
@@ -821,7 +840,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
       const s=st(c.id);s.speed=s.speed||speedOf(c.id);prodDone(c);rep(c.id,1,lessonQual(c.mist+(c.hnt||0),c.segs.filter(x=>x!=='t').length-(c.newW||0)));s.fails={};S.recent.push(t.s);S.recent=S.recent.slice(-4);const bonus=c.mist===0&&!c.hnt?XP.perfect:0;addLog('lesson',c.id,1,doneXP(c.id)+bonus-rushPen(c));pastSave(c,'lesson');save();cur={type:'msg',h:`Mastered: ${t.n}`,p:`${c.mist?`${c.mist} mistake${c.mist>1?'s':''} along the way, which is normal.`:c.hnt?`${c.hnt} answer${c.hnt>1?'s':''} needed a second try.`:`${c.newW?`${c.newW} word${c.newW>1?'s were':' was'} new. `:''}No mistakes${c.newW?' in the practice':''}: +${XP.perfect} XP bonus.`}${rushNote(c)} The first review comes due in about ${fmtDur(dueAt(c.id)-Date.now())}, just as you start to forget it.${t.chk?`</p><p><b>Real-world check:</b> ${t.chk} The app can't mark this one. Do it when you feel ready, and redo it every few weeks.`:''}`};render();return}
     c.ph='q';c.qn++;c.q=lessonQ(c);c.fb='';c.tl=Date.now();render();return}
   if(a==='rpeek'){c.peek=true;c.pex=TOP[c.qs[c.i].sib||c.id].kp[c.qs[c.i].rk].g();render();return}
-  if(a==='rcheck'){const q=c.qs[c.i],v=readAns(q);if(blankMulti(q,v))return;lastRaw=v;if(q.kind!=='multi'&&v===''){cueUp(q);return}const g=grade(q,v);if(!g.ok&&!c.peek&&askAgain(q,v))return;const ok=g.ok&&!c.peek;prodNote(c,q,ok);itemMark(q,ok);c.res.push(ok);c.lok=ok;c.fb=fbHTML(q,g)+(g.ok&&c.peek?'<p class="note">Right, but you peeked, so it counts as a miss.</p>':'');pastRec(c,q.sib?-1:q.rk,q,ok);if(ok)addLog('q',c.id,1,!c.early&&openXP(c.id)<c.need?XP.reviewQ:0);else{if(g.ok===false)rushed(c,c.tl)}if(!ok)noteMiss(c.peek&&g.ok?'review (peeked)':'review',q.sib||c.id,q,v);render();return}
+  if(a==='rcheck'){const q=c.qs[c.i],v=readAns(q);if(blankMulti(q,v))return;lastRaw=v;if(q.kind!=='multi'&&v===''){cueUp(q);return}const g=grade(q,v);if(!g.ok&&!c.peek&&askAgain(q,v))return;const ok=g.ok&&!c.peek;prodNote(c,q,ok);itemMark(q,ok);c.res.push(ok);c.lok=ok;c.fb=fbHTML(q,g)+(g.ok&&c.peek?'<p class="note">Right, but you peeked, so it counts as a miss.</p>':'');pastRec(c,q.sib?-1:q.rk,q,ok);if(ok)addLog('q',c.id,1,!c.early&&openXP(c.id)<c.need?XP.reviewQ:0);else{if(g.ok===false)rushed(c,c.tl)}if(!ok)noteMiss(c.peek&&g.ok?'review (peeked)':'review',q.sib||c.id,q,v);save();render();return}
   if(a==='rnext'){c.hist.push(qDone(c.i+1,c.qs[c.i],c.fb+(c.peek?exHTML(c.pex):'')));c.segs.push(c.lok?'ok':'no');c.fb='';c.peek=false;c.i++;c.tl=Date.now();const n=c.res.filter(Boolean).length,w=c.res.length-n;
     const N=c.need||REV_NEED,W=c.wl||REV_NEED;if(n<N&&revMiss(c)<W){if(!c.qs[c.i])c.qs.push(againQ(c)||reviewQ(c,c.i));render();return}
     const h=c.res.filter((x,i)=>x&&hinted(c.qs[i])).length,wq=w||(h?1:0),pass=n>=N,run2=c.res.some((x,i)=>x&&c.res[i+1]),strength=!pass?0:wq===0?1:wq===1?.75:run2?.55:.4;
@@ -857,34 +876,60 @@ let shownAt=0;document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.targ
 
 // ---------- map ----------
 // ---------- skill map: layered knowledge graph (Math Academy style), pan & zoom ----------
-let CAM=null,SEL=null,MAPDIM=null,LAYOUT=null,mapS='';
+let CAM=null,SEL=null,MAPDIM=null,LAYOUT=null;
 // positions: from the build when they fit this course (lib.js mapGrid), else worked out here
-function mapLayout(){if(LAYOUT)return LAYOUT;const g=MAPX&&MAPX.k===mapKey(T)?MAPX:mapGrid(T,STR),nL=Math.max(...T.map(t=>DEPTH[t.id]))+1,P={};
-  T.forEach((t,i)=>P[t.id]={...mapBox(t),x:g.x[i],y:(nL-1-DEPTH[t.id])*LH+50});return LAYOUT={P,W:g.w,H:(nL-1)*LH+100}}
+function mapLayout(){if(LAYOUT)return LAYOUT;const g=MAPX&&MAPX.y&&MAPX.k===mapKey(T)?MAPX:mapGrid(T,STR),P={};
+  T.forEach((t,i)=>P[t.id]={...mapBox(t),x:g.x[i],y:g.y[i]});return LAYOUT={P,g,W:g.w,H:g.h}}
 const ancestors=id=>{const o=new Set,st=[id];while(st.length)for(const p of TOP[st.pop()].pre)if(!o.has(p)){o.add(p);st.push(p)}return o};
 function sizeMap(){const wr=$('#mapwrap'),h=$('header').getBoundingClientRect().height;wr.style.height=Math.max(380,innerHeight-h)+'px'}
 const nodeState=id=>learned(id)?(isDue(id)?'due':'mast'):S.t[id]?.st==='failed'?'fail':frontier(id)?'front':'lock';
-function drawMap(){sizeMap();const first=!LAYOUT;if(first)$('#cam').innerHTML=`<text x="40" y="40" fill="var(--mut)" font-size="13">Initializing…</text>`;
-  const {P,W,H}=mapLayout();MAPDIM={W,H,P};
+// The drawing is made once: every skill is an element whose colour follows its state, and all plain arrows are one shape (hundreds of separate ones were most of the wait).
+// Marked arrows, a chosen skill's chain and the way to a priority, are a second shape on top.
+const rnd2=x=>Math.round(x*100)/100;let MAPN=[],EDGES=null,NEAR=null;
+// from the edge of one skill to the edge of the next, leaving in the direction it is going
+const edgeD=(a,b,w)=>{const dx=(b.x-a.x)*.6,dy=b.y-a.y,p=(e,s,o)=>{const k=1/(Math.hypot(dx/(e.rx+o),dy/(e.ry+o))||1);return [e.x+s*dx*k,e.y+s*dy*k]},[x1,y1]=p(a,1,0),[x2,y2]=p(b,-1,2),sx=x2-x1,sy=y2-y1,tx=sx*.2,ty=sy*.5,l=Math.hypot(tx,ty)||1,ux=tx/l,uy=ty/l,k=.875*w,r=rnd2;
+  return [`M${r(x1)} ${r(y1)}C${r(x1+tx)} ${r(y1+ty)} ${r(x2-tx)} ${r(y2-ty)} ${r(x2)} ${r(y2)}`,`M${r(x2-ux*7*k-uy*4*k)} ${r(y2-uy*7*k+ux*4*k)}L${r(x2+ux*k)} ${r(y2+uy*k)}L${r(x2-ux*7*k+uy*4*k)} ${r(y2-uy*7*k-ux*4*k)}z`]};
+const edgeSh=(E,c,w,o)=>E.length?`<g opacity="${o}"><path d="${E.map(e=>e[0]).join('')}" fill="none" stroke="var(${c})" style="stroke-width:${w>2?'calc(var(--ew)*1.7)':'var(--ew)'}" vector-effect="non-scaling-stroke"/><path d="${E.map(e=>e[1]).join('')}" fill="var(${c})"/></g>`:'';
+// the next n skills of the drawing; false once all are there
+function mapStep(n){const {P}=mapLayout();if(!$('#mN'))$('#cam').innerHTML='<g id="mE"></g><g id="mR"></g><g id="mN"></g>';const i=MAPN.length;if(i>=T.length)return false;
+  $('#mN').insertAdjacentHTML('beforeend',T.slice(i,i+n).map(t=>{const p=P[t.id];return `<g class="n" tabindex="0" role="button" data-id="${t.id}"><ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx}" ry="${p.ry}" class="nb"/></g>`}).join(''));
+  const g=$('#mN').children;for(let j=i;j<g.length;j++){MAPN.push(g[j]);NOLB.push([P[T[j].id],g[j]])}return true}
+// Every link at once can't be read, so the map shows at most two into each skill (mapGrid's m and l).
+// NEAR is what a skill builds on directly: links that a chain of others already makes are left out. A chosen skill shows those; its panel lists everything.
+function mapLinks(P,g){if(EDGES)return;const A=[];NEAR=[];EDGES=[];
+  T.forEach((t,i)=>{const b=A[i]=new Int32Array(BW),via=new Int32Array(BW);for(const p of t.pre){const j=TIX.get(p);bitOr(via,A[j]);bitOr(b,A[j]);b[j>>5]|=1<<(j&31)}
+    for(const p of t.pre){const j=TIX.get(p);if(!(via[j>>5]>>>(j&31)&1))NEAR.push([p,t.id])}
+    for(const j of [g.m[i],g.l[i]])if(j>=0)EDGES.push([T[j].id,t.id,edgeD(P[T[j].id],P[t.id],1.5)])})}
+// colours, arrows and rings for how things stand now; done in the background too, while the map is hidden
+function paintMap(){const {P,g}=mapLayout();mapStep(T.length);
   setGrav();const gs=new Set(gravOn());
   const up=SEL?ancestors(SEL):new Set,dn=SEL?desc(SEL):new Set,inCh=id=>!SEL||id===SEL||up.has(id)||dn.has(id);
-  let s=`<defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--gE)"/></marker><marker id="ahh" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--hi)"/></marker></defs>`;
-  for(const t of T)for(const p of t.pre){const a=P[p],b=P[t.id],x1=a.x,y1=a.y-a.ry,x2=b.x,y2=b.y+b.ry+2,dy=(y1-y2)*.5;
-    const gv=!SEL&&gs.size&&GRAV.has(t.id)&&GRAV.has(p)&&!learned(t.id),hl=gv||SEL&&((t.id===SEL||up.has(t.id))&&up.has(p)||(p===SEL||dn.has(p))&&dn.has(t.id));
-    s+=`<path d="M${x1} ${y1}C${x1} ${y1-dy} ${x2} ${y2+dy} ${x2} ${y2}" fill="none" stroke="${hl?'var(--hi)':'var(--gE)'}" stroke-width="${hl?2.2:1}" marker-end="url(#${hl?'ahh':'ah'})" opacity="${hl||!SEL&&!gs.size?1:SEL?.12:.45}"/>`}
-  for(const t of T){const p=P[t.id],st=nodeState(t.id),me=t.id===SEL,n=p.lines.length,lab={mast:'mastered',due:'mastered, review due',front:'ready to learn',fail:'paused',lock:'locked'}[st];
-    s+=`<g class="n ${st}" tabindex="0" role="button" data-id="${t.id}" aria-label="${t.n}: ${lab}${gs.has(t.id)?', priority':''}" opacity="${inCh(t.id)?1:.22}">`+
-      (me?`<ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx+6}" ry="${p.ry+6}" fill="none" stroke="var(--hi)" stroke-width="3"/>`:'')+
-      (gs.has(t.id)?`<ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx+11}" ry="${p.ry+11}" fill="none" stroke="var(--hi)" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>`:'')+
-      `<ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx}" ry="${p.ry}" class="nb" ${st==='fail'?'stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 3"':''}/>`+
-      `<text x="${p.x}" y="${p.y-(n-1)*6.5+4}" text-anchor="middle" class="nt">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?13:0}">${l}</tspan>`).join('')}</text></g>`}
-  if(s!==mapS||first){$('#cam').innerHTML=mapS=s;const g=document.querySelectorAll('#cam .n');NOLB=T.map((t,i)=>[P[t.id],g[i]])}if(!CAM){fitCam();if(CAM.k<.35)hereCam()}applyCam()}
+  mapLinks(P,g);
+  const B=(SEL?NEAR.filter(([p,t])=>p===SEL||t===SEL):gs.size?NEAR.filter(([p,t])=>GRAV.has(t)&&GRAV.has(p)&&!learned(t)):[]).map(([p,t])=>edgeD(P[p],P[t],2.2)),A=EDGES.map(e=>e[2]);
+  setH($('#mE'),edgeSh(A,'--gE',1,!SEL&&!gs.size?1:SEL?.12:.45)+edgeSh(B,'--hi',2.2,1));
+  setH($('#mR'),(SEL?(p=>`<ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx+6}" ry="${p.ry+6}" fill="none" stroke="var(--hi)" stroke-width="3"/>`)(P[SEL]):'')+
+    [...gs].map(id=>{const p=P[id];return `<ellipse cx="${p.x}" cy="${p.y}" rx="${p.rx+11}" ry="${p.ry+11}" fill="none" stroke="var(--hi)" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>`}).join(''));
+  T.forEach((t,i)=>{const st=nodeState(t.id),g=MAPN[i],o=inCh(t.id)?1:.22,l=`${t.n}: ${{mast:'mastered',due:'mastered, review due',front:'ready to learn',fail:'paused',lock:'locked'}[st]}${gs.has(t.id)?', priority':''}`,k=st+o+l;
+    if(g._k===k)return;g._k=k;g.setAttribute('class','n '+st);g.setAttribute('aria-label',l);g.setAttribute('opacity',o)})}
+function drawMap(){sizeMap();const {P,W,H}=mapLayout();MAPDIM={W,H,P};paintMap();
+  if(!CAM)fitCam();applyCam()}   // opens on the whole tree (the user, 30 Dec 2026)
 // too big to read when fitted (a long course on a phone): open where the learner is
 const hereCam=()=>focusCam(T.filter(x=>frontier(x.id)||isDue(x.id)).map(x=>x.id),Math.max(CAM.k,.9));
-// a skill's name is laid out once it comes near the screen: hundreds of names at once were most of the wait for the map
+// a skill's name is drawn once it comes near the screen: hundreds of names at once were most of the wait for the map
 let NOLB=[];
-function labels(){const {k,tx,ty}=CAM,m=150;NOLB=NOLB.filter(([p,g])=>{const x=p.x*k+tx,y=p.y*k+ty;if(x<-m||y<-m||x>innerWidth+m||y>innerHeight+m)return true;g.classList.add('lb');return false})}
-function applyCam(){labels();$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
+function labels(){const {k,tx,ty}=CAM,m=150;if(k<NEARK)return;
+  NOLB=NOLB.filter(([p,g])=>{const x=p.x*k+tx,y=p.y*k+ty;if(x<-m||y<-m||x>innerWidth+m||y>innerHeight+m)return true;g.insertAdjacentHTML('beforeend',nameSvg(p));return false})}
+const nameSvg=p=>`<text x="${p.x}" y="${p.y-(p.lines.length-1)*7+4.5}" text-anchor="middle" class="nt">${p.lines.map((l,i)=>`<tspan x="${p.x}" dy="${i?14:0}">${l}</tspan>`).join('')}</text>`;
+// Further out than NEARK the names inside would be too small, so names of a fixed size are laid over the map, as many as fit without touching: ready lessons first, then the biggest topics.
+// Split lessons and word lists share their topic's name there. More appear on the way in.
+const NEARK=.62;let FAR=null;
+function farNames(){const {k,tx,ty}=CAM,el=$('#mL');if(k>=NEARK){el.innerHTML='';$('#map').classList.remove('far');return}$('#map').classList.add('far');const P=MAPDIM.P;
+  if(!FAR){const G={};T.forEach((t,i)=>{const n=t.n.replace(/^Words for /,'').replace(/ \(\d+\/\d+\)$/,'').split(' · ')[0];(G[n]=G[n]||[]).push(t.id)});
+    FAR=Object.entries(G).map(([n,ids])=>{const x=ids.reduce((a,i)=>a+P[i].x,0)/ids.length,y=ids.reduce((a,i)=>a+P[i].y,0)/ids.length,d=i=>Math.hypot(P[i].x-x,P[i].y-y),at=P[ids.reduce((a,b)=>d(b)<d(a)?b:a)],l=wrapName(n);return {ids,x:at.x,y:at.y,l,w:Math.max(...l.map(v=>v.length))*3.3+5,h:l.length*6.5+3,c:Math.max(...ids.map(i=>CORE[i]))}})}
+  const r=$('#mapwrap').getBoundingClientRect(),on=[],F=FAR.map(f=>[f,(f.ids.some(i=>MAPN[TIX.get(i)]._k.startsWith('front'))?1e4:0)+f.ids.length*20+f.c]).sort((a,b)=>b[1]-a[1]);
+  for(const [f] of F){const x=f.x*k+tx,y=f.y*k+ty;if(x<-60||y<-40||x>r.width+60||y>r.height+40||on.some(o=>Math.abs(o.x-x)<o.f.w+f.w&&Math.abs(o.y-y)<o.f.h+f.h))continue;on.push({f,x,y})}
+  el.innerHTML=on.map(({f,x,y})=>`<text text-anchor="middle">${f.l.map((l,i)=>`<tspan x="${rnd2(x)}" y="${rnd2(y+4+(i-(f.l.length-1)/2)*13)}">${l}</tspan>`).join('')}</text>`).join('')}
+function applyCam(){labels();farNames();$('#cam').style.setProperty('--ew',clamp(2.2*CAM.k,1.3,3)+'px');$('#cam').setAttribute('transform',`translate(${CAM.tx} ${CAM.ty}) scale(${CAM.k})`);$('#zlab').textContent=Math.round(CAM.k*100)+'%'}
 const FT=64,FB=()=>($('.maplegend')?.offsetHeight||0)+16;
 const fitK=()=>{const r=$('#mapwrap').getBoundingClientRect();return clamp(Math.min(r.width/MAPDIM.W,(r.height-FT-FB())/MAPDIM.H),.03,1.4)};
 function fitCam(){const r=$('#mapwrap').getBoundingClientRect(),k=fitK();CAM={k,tx:(r.width-MAPDIM.W*k)/2,ty:FT+(r.height-FT-FB()-MAPDIM.H*k)/2}}
@@ -941,14 +986,41 @@ function applyTheme(){const d=S.theme!=='light';try{localStorage.setItem('traine
 $('#theme').addEventListener('click',()=>{S.theme=S.theme==='light'?'dark':'light';applyTheme();save();if(location.hash==='#map')drawMap()});
 const _route=route;route=function(){applyTheme();_route()};
 if(window.onEngine)onEngine();   // the phone apps' sync file (gistsync.js) sets its banner before the first draw
-route();setInterval(()=>{if(!cur)renderNext();else header()},60000);
-(async()=>{try{if(!window.claude||!window.claude.use){offline('Not connected to your account: progress is saved on this device only.');return}
-  const d=await window.claude.use('db');if(!d){offline('Not connected to your account (sign in to sync): progress is saved on this device only.');return}
-  const tm=setTimeout(()=>syncMsg('Your account can\'t be reached yet, so progress is saved on this device.'),10000);
-  const snap=await d.doc(DOC).get();clearTimeout(tm);db=d;
+route();setInterval(()=>{if(document.hidden)return;if(!cur)renderNext();else header()},60000);
+// ---------- background loading ----------
+// Once the screen has been still for a moment, what the learner may open next is got ready: the word lists reviews and drills look things up in, which lessons can be mixed into
+// the listed reviews, the Course page and the skill map. One small step at a time with a gap between, and none while the screen is being used, so a tap never waits for it.
+// The questions themselves are drawn when a task opens: they depend on what was just answered, and take a few milliseconds once this is done.
+const WARM_AT=700,WARM_GAP=30;let usedAt=0,warmT=null,warmQ=null;   // ms, our choice
+function* warmSteps(){if(typeof lgShownSet==='function'){lgShownSet();yield}if(typeof lgScreen==='function'){lgScreen();yield}
+  for(const l of LISTED)if(l.type==='review'){const f=hasProd(l.id)?famOf(l.id):[];for(const x of T)if(f.length&&learned(x.id)&&!(x.id in CANP)&&famOf(x.id).some(y=>f.includes(y))){canProd(x.id);yield}}
+  if(typeof VXT!=='undefined'&&VXT.warm)yield* VXT.warm();
+  if(PSEC)for(const d of DRL){drillOn(d);yield}
+  if($('#v-course').hidden){setH($('#course'),courseHTML());yield}
+  while(mapStep(40))yield;
+  if($('#v-map').hidden){paintMap();yield}
+  if(typeof HUB!=='undefined'&&HUB.pull)HUB.pull()}
+function warm(){warmQ=warmSteps();clearTimeout(warmT);warmT=setTimeout(warmGo,WARM_AT)}
+function warmGo(){clearTimeout(warmT);if(!warmQ||document.hidden)return;const w=WARM_AT-(Date.now()-usedAt);if(w>0){warmT=setTimeout(warmGo,w);return}
+  try{if(warmQ.next().done){warmQ=null;return}}catch(e){warmQ=null;return}warmT=setTimeout(warmGo,WARM_GAP)}
+for(const e of ['pointerdown','keydown','scroll','touchmove','wheel'])addEventListener(e,()=>{usedAt=Date.now()},{passive:true,capture:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)warmGo()});
+{const _r=render;render=function(){_r();if(!cur)warm()}}if(!cur)warm();
+// ---------- the account ----------
+// Joining can fail (weak signal, or no answer at all): it is tried again, sooner at first, and at once when the connection or the page comes back
+let joining=false,joinN=0,joinT=null,joinRetry=false;
+async function join(){if(db||joining)return;joining=true;joinRetry=false;clearTimeout(joinT);let tm=null;
+ try{if(!window.claude||!window.claude.use){offline('Not connected to your account: progress is saved on this device only.');return}
+  joinRetry=true;const d=await within(window.claude.use('db'));if(!d){joinRetry=false;offline('Not connected to your account (sign in to sync): progress is saved on this device only.');return}
+  tm=setTimeout(()=>syncMsg('Your account can\'t be reached yet, so progress is saved on this device.'),10000);
+  joinRetry=!d.merges;   // the phone apps' sync file tries again by itself
+  const snap=await within(d.doc(DOC).get(),d.merges?45000:15000);if(db)return;db=d;joinRetry=false;joinN=0;const warned=syncState==='local';
   const r=snap.exists?snap.data():null;
-  const remote=r&&r.state?normalize(JSON.parse(JSON.stringify(r.state))):null;
-  if(remote){const m=merge(S,remote);const changedRemote=sig(forCloud(m))!==sig(remote);const ch=sig(m)!==sig(S);S=m;keepS();if(ch&&!cur)route();else header();
-    const n=T.filter(x=>learned(x.id)).length;syncMsg(`Progress loaded from your account: ${n} skill${n===1?'':'s'} mastered.`);if(changedRemote){dirty=true;push()}}
-  else if(S.updated){dirty=true;push()}else syncMsg('Synced with your account.');
-syncState='ok';}catch(e){offline('Cloud sync failed: progress is saved on this device only.')}})();
+  const remote=r&&r.state?normalize(JSON.parse(JSON.stringify(r.state))):null;syncState='ok';
+  if(remote){const m=merge(S,remote);const changedRemote=sig(d.merges?m:forCloud(m))!==sig(remote);const ch=sig(m)!==sig(S);S=m;keepS();if((ch||warned)&&!cur)route();else header();
+    const n=T.filter(x=>learned(x.id)).length;syncMsg(`Progress loaded from your account: ${n} skill${n===1?'':'s'} mastered.`);if(changedRemote||dirty){dirty=true;push()}}
+  else{if(warned&&!cur)route();if(S.updated){dirty=true;push()}else syncMsg('Synced with your account.')}}
+ catch(e){offline('Cloud sync failed: progress is saved on this device only.');if(joinRetry){joinT=setTimeout(join,Math.min(3e5,5000*2**joinN++))}}
+ finally{clearTimeout(tm);joining=false}}
+addEventListener('online',()=>{if(joinRetry)join()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&joinRetry)join()});
+join();

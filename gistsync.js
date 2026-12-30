@@ -10,6 +10,8 @@ const cfg=()=>{try{return JSON.parse(localStorage.getItem(CFG_KEY))||{}}catch(e)
 const setCfg=c=>localStorage.setItem(CFG_KEY,JSON.stringify(c));
 // opt.tag {etag}: ask GitHub only for what is new since that reading. SAME = nothing is
 const SAME={};
+// a file over 1 MB comes from its own address. A failed or empty answer there is an error, never "nothing saved yet": writing after that would drop another device's work
+async function raw(u){const r=await fetch(u,{cache:'no-store',signal:AbortSignal.timeout(20000)}),t=r.ok?await r.text():'';if(!t)throw Object.assign(new Error('raw '+r.status),{code:'github '+r.status});return t}
 async function gh(path,opt={}){const c=cfg();const r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000),cache:'no-store',headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+c.token,'X-GitHub-Api-Version':'2022-11-28',...(opt.tag?.etag?{'If-None-Match':opt.tag.etag}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}});
   if(r.status===304)return SAME;if(!r.ok){const e=new Error('GitHub '+r.status);e.code=r.status===401?'bad token':r.status===403||r.status===404?'no gist access':'github '+r.status;throw e}if(opt.tag)opt.tag.etag=r.headers.get('etag');return r.status===204?null:r.json()}
 // find (or create) the progress gist; remembers its id
@@ -23,17 +25,19 @@ const ANKI='anki-words.json',AKEY='ja-anki',SETF='trainer-settings.json',SKEY='j
 function setIn(f){if(!f)return;try{const d=JSON.parse(f.content);if((d.at||0)<=(SET.at||0))return;SET=d;localStorage.setItem(SKEY,JSON.stringify(d));if(typeof S!=='undefined'&&!cur)route()}catch(e){}}
 async function setAnki(v){const n={...SET,anki:v,at:Date.now()};await gh('/gists/'+await gistId(true),{method:'PATCH',body:JSON.stringify({files:{[SETF]:{content:JSON.stringify(n)}}})});SET=n;localStorage.setItem(SKEY,JSON.stringify(n));if(!cur)route()}
 let AW=(()=>{try{return JSON.parse(localStorage.getItem(AKEY))}catch(e){return null}})();
-async function ankiIn(f){if(!f)return;try{const d=JSON.parse(f.truncated?await (await fetch(f.raw_url,{cache:'no-store'})).text():f.content);if(!d||!d.w||d.at===AW?.at)return;AW=d;localStorage.setItem(AKEY,JSON.stringify(d));if(typeof S!=='undefined'&&!cur)route()}catch(e){}}
+async function ankiIn(f){if(!f)return;try{const d=JSON.parse(f.truncated?await raw(f.raw_url):f.content);if(!d||!d.w||d.at===AW?.at)return;AW=d;localStorage.setItem(AKEY,JSON.stringify(d));if(typeof S!=='undefined'&&!cur)route()}catch(e){}}
 window.LG_EXT=(w,m)=>{const x=SET.anki===true&&AW?.w?.[w.replace(/\s+/g,'')];return !!x&&x[1]+2*864e5>Date.now()&&lgSame(m,x[0])};
 let seen=null;   // the last copy read, with its tag: asked again, GitHub answers "unchanged" instead of sending the whole file
 async function readRemote(){const id=await gistId(false);if(!id)return null;const tag={etag:seen?.id===id?seen.etag:null},g=await gh('/gists/'+id,{tag});if(g===SAME)return seen.d;seen=null;setIn(g.files?.[SETF]);await ankiIn(g.files?.[ANKI]);const f=g.files&&g.files[FILE];if(!f)return null;
-  let txt=f.content;if(f.truncated)txt=await (await fetch(f.raw_url,{cache:'no-store'})).text();if(!txt)return null;let d;try{d=JSON.parse(txt)}catch(e){throw Object.assign(new Error('unreadable'),{code:'unreadable progress file'})}if(!d||!d.state)return null;if(tag.etag)seen={id,etag:tag.etag,d};return d}   // unreadable is not empty: never write over it
+  let txt=f.content;if(f.truncated)txt=await raw(f.raw_url);if(!txt)return null;let d;try{d=JSON.parse(txt)}catch(e){throw Object.assign(new Error('unreadable'),{code:'unreadable progress file'})}if(!d||!d.state)return null;if(tag.etag)seen={id,etag:tag.etag,d};return d}   // unreadable is not empty: never write over it
 async function writeRemote(d){const id=await gistId(true);await gh('/gists/'+id,{method:'PATCH',body:JSON.stringify({files:{[FILE]:{content:JSON.stringify(d)}}})})}
 const on=()=>!!cfg().token;
 // the engine-facing interface
+let setQ=Promise.resolve();   // one save at a time: a slow one and its retry must not overlap
 const GDB={merges:true,doc:()=>({
   async get(){const d=await readRemote();return {exists:!!d,data:()=>d}},
-  async set(obj){let st=obj.state;const r=await readRemote();if(r&&r.state){st=merge(normalize(JSON.parse(JSON.stringify(r.state))),st);
+  set(obj){const p=setQ.then(()=>this.put(obj));setQ=p.catch(()=>{});return p},
+  async put(obj){let st=obj.state;const r=await readRemote();if(r&&r.state){st=merge(normalize(JSON.parse(JSON.stringify(r.state))),st);
       if(typeof S!=='undefined'&&sig(st)!==sig(S)){S=merge(S,st);keepS();if(!cur)route();else header()}}   // a failed read stops the save: writing blind could drop another device's work
     await writeRemote({state:st,updated:Date.now()});const c=cfg();setCfg({...c,last:Date.now()})}})};
 window.claude=window.claude||{use:async n=>n==='db'&&on()?GDB:null};
@@ -44,7 +48,7 @@ async function backfill(){if(S.dxv||!S.log.length)return;let from=logFrom(S);
   if(from){const id=await gistId(false);if(!id)return;const C=[];for(let p=1;p<=60;p++){const l=await gh(`/gists/${id}/commits?per_page=100&page=${p}`);C.push(...l.map(c=>[Date.parse(c.committed_at),c.version]));if(l.length<100)break}
     C.sort((x,y)=>x[0]-y[0]);const all=new Map(S.log.map(l=>[l.t+'|'+l.k+'|'+l.id,l]));let i=C.length;
     for(let n=0;n<40&&from;n++){let j=C.findIndex(c=>c[0]>=from);if(j<0||j>=i)j=i-1;if(j<0)break;i=j;
-      const f=(await gh(`/gists/${id}/${C[j][1]}`)).files?.[FILE];if(!f)break;let d;try{d=JSON.parse(f.truncated?await (await fetch(f.raw_url)).text():f.content)}catch(e){break}
+      const f=(await gh(`/gists/${id}/${C[j][1]}`)).files?.[FILE];if(!f)break;let d;try{d=JSON.parse(f.truncated?await raw(f.raw_url):f.content)}catch(e){break}
       if(!d||!d.state||!(d.state.log||[]).length)break;const o=normalize(d.state);for(const l of o.log)if(l.t>=(S.reset||0)&&!all.has(l.t+'|'+l.k+'|'+l.id))all.set(l.t+'|'+l.k+'|'+l.id,l);
       const g=logFrom(o);if(g&&g>=from)continue;from=g}
     const m=daySum(all.values());const c=dayT(dk(logFrom(S)));for(const k in m)if(dayT(k)<=c)S.dx[k]=dxMax(S.dx[k],m[k])}

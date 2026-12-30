@@ -46,19 +46,20 @@ async function openNews(){const L=await news();let d=$h('#newslog');if(d)d.remov
   ${L.length?(H=>H.slice(0,3).join('')+(H.length>3?`<details style="margin-top:1em"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center">Older</summary>${H.slice(3).join('')}</details>`:''))(L.map(e=>`<h4 style="margin:1.1em 0 .3em">${esc(e.v||e.date)}${e.v&&e.date?` <span class="note" style="font-weight:400">· ${esc(e.date)}</span>`:''}</h4><ul style="margin:0;padding-left:1.2em">${e.notes.map(n=>`<li style="margin:.25em 0">${esc(n)}</li>`).join('')}</ul>`)):'<p class="note">The list of changes needs a connection the first time.</p>'}</dialog>`);
   d=$h('#newslog');$h('#newsx').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());d.showModal()}
 document.addEventListener('click',e=>{if(e.target.closest('#t-new,#hubnew'))openNews()});
-function showHub(){for(const m of document.querySelectorAll('body>main,#v-map'))m.hidden=m.id!=='v-courses';render()}
+function showHub(){for(const m of document.querySelectorAll('body>main,#v-map'))m.hidden=m.id!=='v-courses';show()}
 $h('#hub').addEventListener('toggle',e=>{const c=e.target.querySelector&&e.target.querySelector('.chev');if(c)c.textContent=e.target.open?'▾':'▸'},true);
 $h('#hub').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)open(b.dataset.c)});
 $h('#theme').addEventListener('click',()=>{if(loaded)return;const d=document.documentElement.dataset.theme!=='light';document.documentElement.dataset.theme=d?'light':'dark';ls.set('trainer-hub-theme',d?'light':'dark');$h('#theme').textContent=d?'☾':'☀︎'});
 {const th=ls.get('trainer-hub-theme');if(th){document.documentElement.dataset.theme=th;$h('#theme').textContent=th==='light'?'☾':'☀︎'}}
-// progress for the cards, from each course's db doc
-(async()=>{try{if(!window.claude||!window.claude.use)return;const db=await window.claude.use('db');if(!db)return;
-  await Promise.all(COURSES.filter(c=>c.kind==='mock').map(async c=>{try{const q=await db.collection(c.ns+'attempts').get(),a=q.docs.map(d=>d.data()),k=a.filter(x=>x.status==='marked');mocks[c.id]={n:k.length,best:k.length?Math.max(...k.map(x=>x.total||0)):0,max:k[0]?.max||60,open:a.some(x=>/writing|upload|marking/.test(x.status))}}catch(e){}}));
-  await Promise.all(COURSES.filter(c=>!c.planned&&c.kind!=='mock').map(async c=>{try{const s=await db.doc(c.doc).get();const r=s.exists?s.data():null;if(r&&r.state)remote[c.id]=r.state}catch(e){}}));
-  const v=$h('#v-courses');if(v&&!v.hidden)render()}catch(e){}})();
+// progress for the cards, from each course's db doc: read when this screen is shown, or by the engine once a course has been open and still for a moment
+let pulled=null;const pull=()=>{if(typeof SOLO!=='undefined')return;return pulled||(pulled=(async()=>{let bad=0;try{if(!window.claude||!window.claude.use)return;const db=await window.claude.use('db');if(!db)return;
+  await Promise.all(COURSES.filter(c=>c.kind==='mock').map(async c=>{try{const q=await db.collection(c.ns+'attempts').get(),a=q.docs.map(d=>d.data()),k=a.filter(x=>x.status==='marked');mocks[c.id]={n:k.length,best:k.length?Math.max(...k.map(x=>x.total||0)):0,max:k[0]?.max||60,open:a.some(x=>/writing|upload|marking/.test(x.status))}}catch(e){bad=1}}));
+  await Promise.all(COURSES.filter(c=>!c.planned&&c.kind!=='mock').map(async c=>{try{const s=await db.doc(c.doc).get();const r=s.exists?s.data():null;if(r&&r.state)remote[c.id]=r.state}catch(e){bad=1}}));
+  const v=$h('#v-courses');if(v&&!v.hidden)render()}catch(e){bad=1}if(bad)pulled=null})())};
+const show=()=>{render();pull()};
 // boot: #<course-id> opens that course; otherwise the last one picked; otherwise this screen
 const h=location.hash.slice(1),ok=id=>byId[id]&&!byId[id].planned;
 let pick=typeof SOLO!=='undefined'?COURSES[0].id:ok(h)?h:null;if(!pick&&h!=='courses'&&ok(ls.get(PICK)))pick=ls.get(PICK);
 if(pick){if(pick===h||(typeof SOLO!=='undefined'&&(!h||h==='courses')))location.replace('#learn');start(pick)}else{document.body.classList.add('hubonly');showHub()}
-return {render,open,news,esc};
+return {render:show,pull,open,news,esc};
 })();
