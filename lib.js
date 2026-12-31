@@ -78,8 +78,9 @@ const precSaid=s=>/\bs\.f\.|\bd\.p\.|decimal place|significant fig/i.test(s||'')
 // The answer shown is rounded as the hint (or the question's own words) asks, and so is the last line of the working that gives it.
 // Earlier lines keep their extra digits. Rounded from the true answer, not from the shown one, so nothing is rounded twice.
 // Too few digits get their zeros (11 under "3 s.f." is shown as 11.0), except where no hint is shown (whole-number kinds) and for fractions.
-function showPrec(p,txt,of){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(txt||''),h=m&&p.dp==null?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):precOf(p),k=parseInt(h),x=/\d+(\.\d+)?/.exec(p.show);
-  if(!k||!x)return p;const old=x[0],a=Math.abs(+p.ans),s=+old,t=a&&s?a*10**Math.round(Math.log10(s/a)):s,v=(Math.abs(t-s)<=.01*s?t:s)*(1+1e-12),dp=/d/.test(h);
+function showPrec(p,txt,of){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(txt||''),h=m&&p.dp==null?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):precOf(p),k=parseInt(h),x=/\d[\d,]*(\.\d+)?/.exec(p.show);
+  if(!k||!x||x[0].includes(','))return p;   // 2,008.4 was written with commas by hand: leave it as it is
+ const old=x[0],a=Math.abs(+p.ans),s=+old,t=a&&s?a*10**Math.round(Math.log10(s/a)):s,v=(Math.abs(t-s)<=.01*s?t:s)*(1+1e-12),dp=/d/.test(h);
   const have=dp?(old.split('.')[1]||'').length:old.replace('.','').replace(/^0+/,'').length;
   if(have===k||!dp&&have>k&&!old.includes('.')&&+(+old).toPrecision(k)===+old)return p;
   if(have<k&&(!s||/^\s*[/^√π]/.test(p.show.slice(x.index+old.length))||Math.abs(t-s)>.01*s||WHOLE&&Number.isInteger(p.ans)&&WHOLE.has(of==null?kindKey(p,p):kindKey({q:of},p))))return p;
