@@ -41,6 +41,14 @@ function prodWrong(q,raw){const w=x=>String(x??'').trim().split(/\s+/),a=w(raw),
 function prodNear(q,raw){if(!prodIsLat(raw))return false;const w=s=>String(s).trim().split(/\s+/).map(prodL1),a=w(raw),b=w(q.rom);if(a.length!==b.length)return false;
   let d=0;for(let i=0;i<a.length;i++){if(a[i]===b[i])continue;if(b[i].length<4||a[i].slice(-2)!==b[i].slice(-2)||Math.abs(a[i].length-b[i].length)>1)return false;d++}return d===1}
 
+// A typed number, or NaN if it can't be read. The question's own unit after it is fine ("540 s"); a comma is a thousands comma only in front of three digits, else a decimal point ("1,5").
+// ("5,40" used to be read as 540 and "1,5" as 15: 1 Jan 2027.)
+const unitOf=s=>String(s??'').replace(/<[^>]+>/g,'').normalize('NFKC').replace(/[\s\u200b\u00a0]/g,'').replace(/^[^\d]*[\d.,]+(e[-+]?\d+|×10[-−+\d]*)?/i,'').replace(/\.$/,'').replace(/ohms?$/i,'Ω').replace(/^u(?=[A-ZΩs])/,'μ');
+function decOf(q,s){s=s.replace(/^\+?-(?=\.|\d)/,'-').replace(/^(-?)([1-9]\d{0,2}(?:,\d{3})+)(?=$|[^\d,])/,(m,a,b)=>a+b.replace(/,/g,'')).replace(/^([-+]?\d*),(\d+)(?![\d,])/,'$1.$2').replace(/[×x*·]10\^?(?=[-+]?\d)/i,'e');
+  const m=/^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(.*)$/i.exec(s);if(!m)return NaN;return !m[2]||unitOf(q.show)&&unitOf('1'+m[2])===unitOf(q.show)?+m[1]:NaN}
+const normNum=raw=>String(raw??'').normalize('NFKC').replace(/[−–—]/g,'-').replace(/[\s_\u200b\u00a0]/g,'').replace(/\.$/,'');
+// typed with a number in it, but not readable as one (another unit, a fraction): the page says so and doesn't mark it
+const unread=(q,raw)=>q.kind==='multi'?q.parts.findIndex((p,i)=>unread(p,(raw||[])[i])===0):q.kind==='dec'&&/\d/.test(raw??'')&&Number.isNaN(decOf(q,normNum(raw)))?0:-1;
 function ok1(q,raw){
   if(q.kind==='mcq')return raw!==''&&raw!=null&&Number(raw)===q.ans;
   if(q.kind==='txt'&&q.prod)return prodOk(q,raw);
@@ -51,7 +59,7 @@ function ok1(q,raw){
   if(q.kind==='bin'){s=s.replace(/^0b/i,'').replace(/b$/i,'');if(!/^[01]+$/.test(s))return false;return q.w?s===q.ans:parseInt(s,2)===parseInt(q.ans,2)}
   if(q.kind==='hex'){s=s.replace(/^0x/i,'').replace(/h$/i,'');if(!/^[0-9a-f]+$/i.test(s))return false;return parseInt(s,16)===parseInt(q.ans,16)}
   if(q.kind==='txt')return s.toUpperCase()===String(q.ans).replace(/\s/g,'').toUpperCase();
-  s=s.replace(/,/g,'').replace(/[×x*·]10\^?(?=[-+]?\d)/i,'e');if(!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s))return false;const v=+s;
+  const v=decOf(q,s);if(Number.isNaN(v))return false;
   if(q.dp!=null)return Math.abs(v-q.ans)<=.5*10**-q.dp*(1+1e-6)+1e-12;
   return Math.abs(v-q.ans)<=(q.tol||0)*Math.abs(q.ans)+1e-9;
 }

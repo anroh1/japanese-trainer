@@ -1617,7 +1617,7 @@ add(
  kpG('Whole dates',`Big to small: year, month, day, weekday. {5月[ごがつ] 3日[みっか]} "3 May". A calendar date takes {~に}.`,()=>{const a=R(1,12),d=R(1,28),t=`${mo(a)} ${dy(d)}`,en=`${d} ${MONE[a]}`,w=[`${d} ${MONE[a%12+1]}`,`${d>14?d-10:d+10} ${MONE[a]}`,`${d} ${MONE[(a+5)%12+1]}`];return Math.random()<.6?mcq(`${say(t+' です。')}<div style="margin-top:6px">Which date?</div>`,en,w,[X(`{${t}}${rp(t)} = ${en}.`)]):jq(`<b>${en}</b>`,t,[`${dy(d)} ${mo(a)}`,`${mo(a%12+1)} ${dy(d)}`,`${mo(a)} ${dy(d>14?d-10:d+10)}`],`Month, then day: {${t}}${rp(t)}.`)})]}
 );
 // a tiny picture of a desk with something on, under, beside or in front of it
-function roomPic(e,p){const at={top:[150,42],under:[150,128],front:[150,168],right:[262,122],left:[38,122]}[p];
+function roomPic(e,p){const at={top:[150,42],under:[150,128],front:[150,154],right:[262,122],left:[38,122]}[p];
   return `<svg viewBox="0 0 300 180" width="300" height="180" role="img" aria-label="A desk with something ${{top:'on top of',under:'under',front:'in front of',right:'to the right of',left:'to the left of'}[p]} it" style="max-width:100%;display:block;margin:4px 0 8px"><rect x="0" y="142" width="300" height="38" fill="var(--plane)"/><g fill="none" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"><path d="M86 66H214M96 66V146M204 66V146"/></g><text x="${at[0]}" y="${at[1]}" font-size="${p==='front'?44:34}" text-anchor="middle" dominant-baseline="central">${e}</text></svg>`}
 
 // ---------- plain forms onwards ----------
