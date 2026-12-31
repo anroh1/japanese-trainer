@@ -61,6 +61,10 @@ function grade(q,raw){if(q.kind==='multi'){const r=q.parts.map((p,i)=>ok1(p,(raw
 // the marking tolerance. A tolerance tighter than 6 s.f. means the exact value; no tolerance (counts) says nothing.
 const precSf=t=>[3,4,5,6].find(n=>.5*10**(1-n)<=t);
 const precOf=q=>q.kind!=='dec'?'':q.dp!=null?q.dp+' d.p.':q.tol?(n=>n?n+' s.f.':'exact')(precSf(q.tol)):'';
+// No s.f. or d.p. hint on a kind of question whose answer is always a whole number ("Which digit does a blue band stand for?"). A kind = its words with the
+// numbers and bold parts blanked out; the build finds them (precompute.js, WHOLE). One answer that happens to be whole keeps its hint, so the hint gives nothing away.
+const kindKey=(q,p)=>{const w=s=>String(s||'').replace(/<svg[\s\S]*?<\/svg>/g,'').replace(/<b>[^<]*<\/b>/g,'#').replace(/<[^>]+>/g,'').replace(/[-−+]?\d[\d.,]*/g,'#').replace(/\s+/g,' ');let h=7;for(const c of w(q.q)+'|'+(p===q?'':w(p.label)))h=h*31+c.charCodeAt(0)|0;return h};
+const hintOf=(q,p=q)=>WHOLE&&Number.isInteger(p.ans)&&WHOLE.has(kindKey(q,p))?'':precOf(p);
 const precSaid=s=>/\bs\.f\.|\bd\.p\.|decimal place|significant fig/i.test(s||'');
 
 // The answer shown is rounded as the hint (or the question's own words) asks, and so is the last line of the working that gives it.
@@ -82,7 +86,7 @@ const VZ={};
 const mb32=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296};
 // Worked out once by the build (scripts/precompute.js) instead of on every opening, which was a third of the wait (30 Dec 2026): KPN = the counts D below in the order
 // the course asks for them while it loads (the build checks they give exactly the same lessons), MAPX = the skill map's positions. Without them both are worked out here.
-let KPN=null,KPI=0,KPLOG=null,MAPX=null,PRODS=null;   // PRODS = the lessons whose answers can be typed (engine.js canProd)
+let KPN=null,KPI=0,KPLOG=null,MAPX=null,PRODS=null,WHOLE=null;   // PRODS = the lessons whose answers can be typed (engine.js canProd)
 const REQ_CACHE=new WeakMap;
 const VAR_CACHE=new WeakMap;
 function kpVar(k){kpReq({g:k.g});return VAR_CACHE.get(k.g)||0}   // how many different questions a plain part has (up to 60)
