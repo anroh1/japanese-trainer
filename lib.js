@@ -19,7 +19,7 @@ const txt=(q,ans,steps,o={})=>({q,kind:'txt',ans,steps,show:ans,...o});
 const mcq=(q,c,wrong,steps,o={})=>{const ch=shuf([c,...wrong]);return {q,kind:'mcq',ch,ans:ch.indexOf(c),steps,show:c,...o}};
 const bank=items=>()=>{const it=pick(items);return mcq(it[0],it[1],it[2],[it[3]])};
 const P=(label,kind,ans,o={})=>({label,kind,ans,show:kind==='hex'?'0x'+ans:String(ans),...o});
-const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts:parts=parts.map(p=>{const n=showPrec({...p,steps},q+' '+(p.label||''));steps=n.steps;return {...n,steps:p.steps}}),steps,show:parts.map(p=>p.label+' '+p.show).join('   '),...o});
+const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts:parts=parts.map(p=>{const n=showPrec({...p,steps},q+' '+(p.label||''),q);steps=n.steps;return {...n,steps:p.steps}}),steps,show:parts.map(p=>p.label+' '+p.show).join('   '),...o});
 
 // Produced answers (lang.js lgProd): typed in the script or in romanised letters. Accents, vowel length and doubled letters are forgiven;
 // lgProd only makes such a question when no wrong option would then pass as the answer. Plain data only, so a paused task can be saved.
@@ -69,9 +69,12 @@ const precSaid=s=>/\bs\.f\.|\bd\.p\.|decimal place|significant fig/i.test(s||'')
 
 // The answer shown is rounded as the hint (or the question's own words) asks, and so is the last line of the working that gives it.
 // Earlier lines keep their extra digits. Rounded from the true answer, not from the shown one, so nothing is rounded twice.
-function showPrec(p,txt){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(txt||''),h=m&&p.dp==null?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):precOf(p),k=parseInt(h),x=/\d+(\.\d+)?/.exec(p.show);
+// Too few digits get their zeros (11 under "3 s.f." is shown as 11.0), except where no hint is shown (whole-number kinds) and for fractions.
+function showPrec(p,txt,of){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(txt||''),h=m&&p.dp==null?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):precOf(p),k=parseInt(h),x=/\d+(\.\d+)?/.exec(p.show);
   if(!k||!x)return p;const old=x[0],a=Math.abs(+p.ans),s=+old,t=a&&s?a*10**Math.round(Math.log10(s/a)):s,v=(Math.abs(t-s)<=.01*s?t:s)*(1+1e-12),dp=/d/.test(h);
-  if(dp?(old.split('.')[1]||'').length<=k:old.replace('.','').replace(/^0+/,'').length<=k||(!old.includes('.')&&+(+old).toPrecision(k)===+old))return p;
+  const have=dp?(old.split('.')[1]||'').length:old.replace('.','').replace(/^0+/,'').length;
+  if(have===k||!dp&&have>k&&!old.includes('.')&&+(+old).toPrecision(k)===+old)return p;
+  if(have<k&&(!s||/^\s*[/^√π]/.test(p.show.slice(x.index+old.length))||Math.abs(t-s)>.01*s||WHOLE&&Number.isInteger(p.ans)&&WHOLE.has(of==null?kindKey(p,p):kindKey({q:of},p))))return p;
   const r=dp?v.toFixed(k):v>=10**k?String(+v.toPrecision(k)):(z=>/e/.test(z)?String(+z):z)(v.toPrecision(k)),q={...p,show:p.show.replace(old,r)};
   if(Array.isArray(p.steps)){const re=new RegExp('(?<![\\d.])'+old.replace('.','\\.')+'(?![\\d]|\\.\\d|[^<]*>)','g'),i=p.steps.findLastIndex(z=>typeof z==='string'&&z.search(re)>=0);
     if(i>=0){const z=p.steps[i],ms=[...z.matchAll(re)].map(y=>y.index),at=ms.findLast(y=>/[=≈→:] ?[-−]?$/.test(z.slice(0,y)))??ms.pop();q.steps=p.steps.slice();q.steps[i]=z.slice(0,at)+r+z.slice(at+old.length)}}

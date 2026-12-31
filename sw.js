@@ -1,5 +1,5 @@
 // Offline cache for a phone app, shared by all of them. The app's build fills in the version and the file list. The version changes whenever any file changes.
-const V='ja-9c88a82f87',FILES=["./", "changelog.json", "courses/japanese.js", "engine.js", "gistsync.js", "hub.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "lib.js", "manifest.webmanifest", "clips.json"];   // the app's own files. Its clips are listed in clips.json, read only when a clip is wanted: with thousands of them in here, every opening of the app waited for the list
+const V='ja-6756399876',FILES=["./", "changelog.json", "courses/japanese.js", "engine.js", "gistsync.js", "hub.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "lib.js", "manifest.webmanifest", "clips.json"];   // the app's own files. Its clips are listed in clips.json, read only when a clip is wanted: with thousands of them in here, every opening of the app waited for the list
 const PRE=V.slice(0,V.indexOf('-')+1);   // the trainers share one web address: only ever touch this app's own caches
 // clips carry a content hash (?h=), so an unchanged clip is moved over from the last version instead of downloaded
 const at=f=>new URL(f,self.registration.scope),isA=u=>u.href.startsWith(at('audio/').href);
@@ -22,7 +22,8 @@ const fill=()=>filling=filling||(async()=>{
   if(!left){await Promise.all(ks.map(k=>caches.delete(k)));await c.put(FULL,new Response(''))}})().catch(()=>{}).finally(()=>{filling=null});
 self.addEventListener('message',e=>{if(e.data==='fill')e.waitUntil(fill());else if(e.data==='ver'&&e.source)e.source.postMessage({ver:V})});
 // this version's files first; a clip not moved yet is found in the older cache, if it is the same recording
-const find=async q=>{const c=await caches.open(V),u=new URL(q.url),f=isA(u)&&(await clips().catch(()=>null))?.by.get(u.pathname);
+const find=async q=>{const c=await caches.open(V),u=new URL(q.url);if(u.searchParams.has('v')&&u.href.startsWith(at('./').href)){const r=await c.match(u.origin+u.pathname);if(r)return r}   // a code file: its address carries the version (build.py codev)
+  const f=isA(u)&&(await clips().catch(()=>null))?.by.get(u.pathname);
   if(f){let r=await c.match(f);if(r)return r;for(const k of await olds()){r=await (await caches.open(k)).match(f);if(r)return r}
     r=await c.match(f)||await c.match(q,{ignoreSearch:true});return r}   // once more: fill may have moved it meanwhile
   if(isF(q)){let r=await c.match(q);for(const k of r?[]:await olds())r=r||await (await caches.open(k)).match(q);return r}

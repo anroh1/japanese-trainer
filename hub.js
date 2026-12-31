@@ -30,7 +30,8 @@ function render(){const now=Date.now(),t=c=>c.exam?new Date(c.exam).getTime():9e
    (old.length?`<details class="arch"${open?' open':''} style="margin-top:28px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center"><h3 class="sec" style="margin:0"><span class="chev" aria-hidden="true">${open?'▾':'▸'}</span> Archived · ${old.length} past ${old.length>1?'exams':'exam'}</h3></summary><p class="note">Exams that have already happened move here automatically. Their progress is kept and they still open.</p><div class="cgrid">${old.map(c=>card(c,null)).join('')}</div></details>`:'')+`<p style="margin-top:28px"><button class="btn ghost" id="hubnew">What's new</button></p>`}
 // move a course to Archived as soon as its exam time passes, without a reload
 setInterval(()=>{const v=$h('#v-courses');if(v&&!v.hidden)render()},60000);
-function load(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.async=false;s.onload=ok;s.onerror=()=>no(src);document.body.appendChild(s)})}
+// CODEV: the phone apps put their version in each code file's address (build.py codev). Without it iOS reuses the old code from memory after an update
+function load(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src+(typeof CODEV==='string'?CODEV:'');s.async=false;s.onload=ok;s.onerror=()=>no(src);document.body.appendChild(s)})}
 async function start(id){loaded=id;ls.set(PICK,id);document.body.classList.remove('hubonly');
   try{if(byId[id].kind==='mock')await load(byId[id].file);else await Promise.all(['lib.js',byId[id].file,'engine.js'].map(load))}   // fetched together, run in this order
   catch(src){document.body.classList.add('hubonly');showHub();$h('#hub').insertAdjacentHTML('afterbegin',`<div class="fb no" role="alert">Couldn't load ${esc(src)}. Reload the page to try again.</div>`)}}
