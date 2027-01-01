@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Japanese Trainer</title>
-<meta name="claude:search" content="An adaptive Japanese course for English speakers, starting from zero: kana, 151 kanji, grammar, reading, writing, listening and speaking, taught with short lessons, spaced reviews and quizzes. Words and sentences have audio, and stroke order can be watched and traced. Similar to Duolingo or Math Academy."><link rel="preload" as="script" href="lib.js?v=ja-d0b834d9fc"><link rel="preload" as="script" href="courses/japanese.js?v=ja-d0b834d9fc"><link rel="preload" as="script" href="engine.js?v=ja-d0b834d9fc">
+<meta name="claude:search" content="An adaptive Japanese course for English speakers, starting from zero: kana, 151 kanji, grammar, reading, writing, listening and speaking, taught with short lessons, spaced reviews and quizzes. Words and sentences have audio, and stroke order can be watched and traced. Similar to Duolingo or Math Academy."><link rel="preload" as="script" href="lib.js?v=ja-308d599765"><link rel="preload" as="script" href="courses/japanese.js?v=ja-308d599765"><link rel="preload" as="script" href="engine.js?v=ja-308d599765">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap" rel="preload" as="style" id="fonts">
 <style>
@@ -126,7 +126,7 @@ input[type=text]:focus,input[type=number]:focus{outline:none;border-color:var(--
 .fb:focus{outline:none}.fb{border-radius:8px;padding:12px 16px;margin:12px 0;border:2px solid}
 .fbx{margin-top:10px;gap:8px}.fbx .btn{font-size:14px;padding:6px 12px;min-height:36px}.cpy{width:100%;min-height:90px;margin-top:8px}
 .fb.ok{border-color:var(--good)}.fb.no{border-color:var(--bad)}
-.fb h4{margin:0 0 4px;font-size:17px}.fb.ok h4{color:var(--good)}.fb.no h4{color:var(--bad)}
+.fb h4{margin:0 0 4px;font-size:17px;padding-right:44px}.fb{position:relative}.flg{position:absolute;top:4px;right:6px;width:44px;height:44px;padding:11px;border:0;background:none;color:var(--mut);cursor:pointer}.pl .stp .fb .flg{right:-11px}.flg svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.flg[aria-pressed=true]{color:var(--bad)}.flg[aria-pressed=true] svg{fill:currentColor}.fb.ok h4{color:var(--good)}.fb.no h4{color:var(--bad)}
 .pips{display:flex;gap:4px}.pips i{width:12px;height:12px;border-radius:50%;border:2px solid var(--ink)}.pips i.on{background:var(--ink)}.pips i.x{border-color:var(--bad);background:var(--bad)}
 #pnum{display:block;color:var(--ink);font-weight:600}
 #pnum+.note,.parts:has(#pnum)+.note{display:none}
@@ -147,6 +147,7 @@ tr.today td{background:var(--plane)}
 #map .nb{stroke:none}#map g.mast .nb{fill:var(--gM)}#map g.due .nb{fill:var(--gD)}#map g.front .nb,#map g.fail .nb{fill:var(--gF)}#map g.lock .nb{fill:var(--gL)}
 #map .nt{font:700 10.5px "Hanken Grotesk",sans-serif;font-size:calc(10.5px*(var(--na) + var(--nz,0)*var(--nx)));pointer-events:none}#map g.mast .nt,#map g.due .nt{fill:#fff}#map g.front .nt,#map g.fail .nt{fill:#0f2f52}#map g.lock .nt{fill:light-dark(#3d3d3a,#c9c9c4)}
 #map g.fail .nb{stroke:var(--bad);stroke-width:2;stroke-dasharray:5 3}
+#map g .nb.sh{stroke:light-dark(#111,#fff);stroke-width:3;stroke-dasharray:none}
 #map g.n:focus-visible .nb{stroke:var(--yel);stroke-width:4}
 .maptools{position:absolute;top:12px;left:12px;display:flex;gap:6px;align-items:center;background:color-mix(in srgb,var(--bg) 88%,transparent);padding:6px;border-radius:10px;border:1px solid var(--line)}
 .mapst{position:absolute;top:78px;left:12px;display:flex;gap:6px}.mapst[hidden]{display:none}.mapst .btn{min-height:40px;padding:4px 14px}.maptools .btn{min-height:44px;min-width:44px;padding:6px 14px}.mapx{position:absolute;top:12px;right:12px;width:58px;height:58px;padding:0;font-size:26px;line-height:1;border-radius:10px}#zlab{min-width:46px;text-align:center;color:var(--mut);font-size:13px}
@@ -192,7 +193,7 @@ i.h1{background:#b7e4c0}i.h2{background:#6fcf87}i.h3{background:#2ea44f}i.h4{bac
 .week{display:grid;grid-template-columns:repeat(7,1fr);height:96px;background:linear-gradient(var(--plane),var(--plane)) 0 0/100% 1px no-repeat,linear-gradient(var(--plane),var(--plane)) 0 50%/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 100%/100% 1px no-repeat}
 .week div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.week i{width:56%;background:var(--acc2);border-radius:3px 3px 0 0}.week i.now{background:var(--acc)}
 .task{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin-bottom:10px;cursor:pointer}
-.task:hover:not([disabled]){border-color:var(--acc)}.task:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.task[disabled]{opacity:.5;cursor:default}
+.task.sh{border:3px solid light-dark(#111,#fff)}.task.sh .tt{color:var(--ink)}.task:hover:not([disabled]){border-color:var(--acc)}.task:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.task[disabled]{opacity:.5;cursor:default}
 .task.rec{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
 .task .th{display:flex;justify-content:space-between;align-items:center;gap:10px}.task .tt{font-weight:700;color:var(--acc);display:flex;align-items:center;gap:8px}
 .task .ic{font-size:14px}.task .tx{font-size:12px;color:var(--mut);white-space:nowrap}
@@ -229,7 +230,7 @@ body:has(#v-learn.running:not([hidden])) footer{display:none}
 .cc .when{font-size:14px}.cc .when b{white-space:nowrap}.cc .ft{margin-top:auto;display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut)}
 .cc .ubar{margin-top:2px}.cc .tag{font-size:12px;color:var(--acc)}
 .dtime{font-weight:400;font-size:.85em;opacity:.6;margin-left:4px}
-</style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>#hh::after{content:" · v1.5.1";opacity:.65;font-weight:500}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Japanese"><meta name="theme-color" content="#c8372d"><script>const OFFLINE_APP=1,APP_VER="v1.5.1 \u00b7 1 Jan 2027";if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{const sw=navigator.serviceWorker,ver=()=>{if(sw.controller)sw.controller.postMessage('ver')};sw.addEventListener('message',e=>{if(e.data&&e.data.ver&&e.data.ver!=='ja-d0b834d9fc'&&window.jaUpdateReady)jaUpdateReady()});sw.addEventListener('controllerchange',ver);ver();const ask=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill')).catch(()=>{});ask();document.addEventListener('visibilitychange',()=>{if(!document.hidden){reg.update().catch(()=>{});ask();ver()}})}))</script><script src="gistsync.js?v=ja-d0b834d9fc"></script>
+</style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>#hh::after{content:" · v1.5.2";opacity:.65;font-weight:500}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Japanese"><meta name="theme-color" content="#c8372d"><script>const OFFLINE_APP=1,APP_VER="v1.5.2 \u00b7 1 Jan 2027";if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{const sw=navigator.serviceWorker,ver=()=>{if(sw.controller)sw.controller.postMessage('ver')};sw.addEventListener('message',e=>{if(e.data&&e.data.ver&&e.data.ver!=='ja-308d599765'&&window.jaUpdateReady)jaUpdateReady()});sw.addEventListener('controllerchange',ver);ver();const ask=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill')).catch(()=>{});ask();document.addEventListener('visibilitychange',()=>{if(!document.hidden){reg.update().catch(()=>{});ask();ver()}})}))</script><script src="gistsync.js?v=ja-308d599765"></script>
 <style>:root{--acc:light-dark(#b8321f,#f0806a);--acc2:light-dark(#f0c2b8,#5e2c24);--hi:light-dark(#b8321f,#f0806a)}.btn.go{background:#b8321f;border-color:#b8321f;color:#fff}</style></head><body>
 <header><h1 id="hh">Exam trainers</h1>
 <div class="meta conly"><span id="countdown"></span><span>XP today <b id="xpday">0</b></span></div>
@@ -271,6 +272,6 @@ body:has(#v-learn.running:not([hidden])) footer{display:none}
 <div id="io" hidden style="width:100%"></div></footer>
 
 <style>#t-courses{display:none!important}</style>
-<script>const CODEV='?v=ja-d0b834d9fc';const COURSES=[{"id": "japanese", "code": "Japanese", "name": "English → Japanese, all four skills", "what": "Goal", "exam": null, "pace": "Self-paced · no deadline", "key": "japanese-ma-v1", "ivl": 1, "doc": "progress/japanese", "file": "courses/japanese.js", "total": 451}];const SOLO=1;</script>
-<script src="hub.js?v=ja-d0b834d9fc"></script>
+<script>const CODEV='?v=ja-308d599765';const COURSES=[{"id": "japanese", "code": "Japanese", "name": "English → Japanese, all four skills", "what": "Goal", "exam": null, "pace": "Self-paced · no deadline", "key": "japanese-ma-v1", "ivl": 1, "doc": "progress/japanese", "file": "courses/japanese.js", "total": 451}];const SOLO=1;</script>
+<script src="hub.js?v=ja-308d599765"></script>
 </body></html>

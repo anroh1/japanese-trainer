@@ -25,7 +25,7 @@ const MOD={lang:true,talk:false,title:'Japanese Trainer',header:'Japanese · ski
 <li><b>Word spacing.</b> Real Japanese has no spaces. The app adds small gaps at first and drops them once you've finished the short texts (R4).</li>
 <li><b>Kanji readings</b> are learned inside words. The app doesn't drill lists of readings.</li>
 </ul>
-<p class="note">This is a generated trainer, not a hand-checked textbook. If an answer looks wrong to you or to a Japanese speaker, press <b>Answer looks wrong?</b> on that question and it will be saved to be checked.</p>
+<p class="note">This is a generated trainer, not a hand-checked textbook. If an answer looks wrong to you or to a Japanese speaker, press the flag on that question and it will be saved to be checked.</p>
 <p class="note">Voices: VOICEVOX:四国めたん, VOICEVOX:玄野武宏 and Microsoft Edge (Nanami, Keita). Stroke order: <a href="https://kanjivg.tagaini.net">KanjiVG</a>, © Ulrich Apel, CC BY-SA 3.0.</p>`};
 
 // ja-lang.js: the Japanese language layer. No DOM and nothing that runs the engine, so node can load it for the build and the tests.
