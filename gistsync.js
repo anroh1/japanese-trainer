@@ -10,9 +10,11 @@ const cfg=()=>{try{return JSON.parse(localStorage.getItem(CFG_KEY))||{}}catch(e)
 const setCfg=c=>localStorage.setItem(CFG_KEY,JSON.stringify(c));
 // opt.tag {etag}: ask GitHub only for what is new since that reading. SAME = nothing is
 const SAME={};
+// every request can be dropped (after 20 s, or when the app comes back from the background)
+const LIVE=new Set,lim=()=>{const c=new AbortController();LIVE.add(c);setTimeout(()=>{LIVE.delete(c);c.abort()},2e4);return c.signal};
 // a file over 1 MB comes from its own address. A failed or empty answer there is an error, never "nothing saved yet": writing after that would drop another device's work
-async function raw(u){const r=await fetch(u,{cache:'no-store',signal:AbortSignal.timeout(20000)}),t=r.ok?await r.text():'';if(!t)throw Object.assign(new Error('raw '+r.status),{code:'github '+r.status});return t}
-async function gh(path,opt={}){const c=cfg();const r=await fetch(API+path,{...opt,signal:AbortSignal.timeout(20000),cache:'no-store',headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+c.token,'X-GitHub-Api-Version':'2022-11-28',...(opt.tag?.etag?{'If-None-Match':opt.tag.etag}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}});
+async function raw(u){const r=await fetch(u,{cache:'no-store',signal:lim()}),t=r.ok?await r.text():'';if(!t)throw Object.assign(new Error('raw '+r.status),{code:'github '+r.status});return t}
+async function gh(path,opt={}){const c=cfg();const r=await fetch(API+path,{...opt,signal:lim(),cache:'no-store',headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+c.token,'X-GitHub-Api-Version':'2022-11-28',...(opt.tag?.etag?{'If-None-Match':opt.tag.etag}:{}),...(opt.body?{'Content-Type':'application/json'}:{})}});
   if(r.status===304)return SAME;if(!r.ok){const e=new Error('GitHub '+r.status);e.code=r.status===401?'bad token':r.status===403||r.status===404?'no gist access':'github '+r.status;throw e}if(opt.tag)opt.tag.etag=r.headers.get('etag');return r.status===204?null:r.json()}
 // find (or create) the progress gist; remembers its id
 async function gistId(create){const c=cfg();if(c.id)return c.id;
@@ -54,20 +56,23 @@ async function backfill(){if(S.dxv||!S.log.length)return;let from=logFrom(S);
     const m=daySum(all.values());const c=dayT(dk(logFrom(S)));for(const k in m)if(dayT(k)<=c)S.dx[k]=dxMax(S.dx[k],m[k])}
   S.dxv=1;save();if(!cur)route();else header()}
 let busy=false;
-async function resync(why){if(!on()||busy||typeof S==='undefined')return false;let ok=false;if(!navigator.onLine){syncMsg('Offline: progress is saved on this device and will sync when you\'re back online.');return false}
-  busy=true;try{const r=await readRemote();if(r&&r.state){const remote=normalize(JSON.parse(JSON.stringify(r.state)));const m=merge(S,remote);const changedLocal=sig(m)!==sig(S),changedRemote=sig(m)!==sig(remote);
+async function resync(){if(!on()||busy||typeof S==='undefined')return false;let ok=false,stop=false;if(!navigator.onLine){again(false);syncMsg('Offline: progress is saved on this device and will sync when you\'re back online.');return false}
+  busy=true;at=Date.now();try{const r=await readRemote();if(r&&r.state){const remote=normalize(JSON.parse(JSON.stringify(r.state)));const m=merge(S,remote);const changedLocal=sig(m)!==sig(S),changedRemote=sig(m)!==sig(remote);
       S=m;keepS();if(changedLocal){if(!cur)route();else header()}db_on();if(changedRemote){dirty=true;push()}}
     else{db_on();if(S.updated){dirty=true;push()}}
     try{await backfill()}catch(e){}  // tries again at the next sync
     setCfg({...cfg(),last:Date.now()});ok=true;syncMsg(`Synced with GitHub at ${hhmm(Date.now())}.`)}
-  catch(e){syncMsg(e.code==='bad token'?'Sync stopped: GitHub rejected the token. Tap "Sync settings" to enter a new one.':`Couldn't reach GitHub (${e.code||'network'}); progress is saved on this device and will sync later.`)}
-  busy=false;footer();return ok}
+  catch(e){stop=e.code==='bad token';syncMsg(stop?'Sync stopped: GitHub rejected the token. Tap "Sync settings" to enter a new one.':`Couldn't reach GitHub (${e.code||'network'}); progress is saved on this device and will sync later.`)}
+  busy=false;footer();again(ok||stop);return ok}
 // engine globals (top-level let in engine.js, shared across classic scripts)
 function db_on(){db_set(GDB)}
 function db_set(x){db=x;syncState=x?'ok':'local'}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resync('visible')});
-addEventListener('online',()=>resync('online'));
-setInterval(()=>{if(document.visibilityState==='visible')resync('timer')},5*60*1000);
+// When to sync. A request cut off by locking the phone is dropped on return, so it can't hold up the next one; a failed try is repeated within seconds; an open window looks every minute (GitHub answers "unchanged").
+let hid=0,rt=0,rn=0,at=0;
+function again(ok){clearTimeout(rt);if(ok){rn=0;return}if(on()&&!document.hidden)rt=setTimeout(resync,[2e3,5e3,15e3,3e4][Math.min(rn++,3)])}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){hid=Date.now();clearTimeout(rt);return}if(hid&&Date.now()-hid>3000){for(const c of LIVE)c.abort();LIVE.clear()}rn=0;setTimeout(resync,50)});
+addEventListener('online',()=>{rn=0;resync()});addEventListener('focus',()=>{if(Date.now()-at>15e3)resync()});
+setInterval(()=>{if(!document.hidden&&typeof writing!=='undefined'&&!writing&&!inTask())resync()},6e4);
 // ---- UI: a "Sync settings" button in the footer, and a small dialog ----
 function footer(){const f=document.querySelector('footer.conly');if(!f||f.querySelector('#gjsync'))return;
   f.insertAdjacentHTML('beforeend',` <button type="button" class="btn ghost" id="gjsync" style="margin-left:8px;min-height:44px;padding:4px 10px">Sync settings</button>`);

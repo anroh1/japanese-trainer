@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Japanese Trainer</title>
-<meta name="claude:search" content="An adaptive Japanese course for English speakers, starting from zero: kana, 151 kanji, grammar, reading, writing, listening and speaking, taught with short lessons, spaced reviews and quizzes. Words and sentences have audio, and stroke order can be watched and traced. Similar to Duolingo or Math Academy."><link rel="preload" as="script" href="lib.js?v=ja-c89d8e27ed"><link rel="preload" as="script" href="courses/japanese.js?v=ja-c89d8e27ed"><link rel="preload" as="script" href="engine.js?v=ja-c89d8e27ed">
+<meta name="claude:search" content="An adaptive Japanese course for English speakers, starting from zero: kana, 151 kanji, grammar, reading, writing, listening and speaking, taught with short lessons, spaced reviews and quizzes. Words and sentences have audio, and stroke order can be watched and traced. Similar to Duolingo or Math Academy."><link rel="preload" as="script" href="lib.js?v=ja-d0b834d9fc"><link rel="preload" as="script" href="courses/japanese.js?v=ja-d0b834d9fc"><link rel="preload" as="script" href="engine.js?v=ja-d0b834d9fc">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap" rel="preload" as="style" id="fonts">
 <style>
@@ -128,6 +128,8 @@ input[type=text]:focus,input[type=number]:focus{outline:none;border-color:var(--
 .fb.ok{border-color:var(--good)}.fb.no{border-color:var(--bad)}
 .fb h4{margin:0 0 4px;font-size:17px}.fb.ok h4{color:var(--good)}.fb.no h4{color:var(--bad)}
 .pips{display:flex;gap:4px}.pips i{width:12px;height:12px;border-radius:50%;border:2px solid var(--ink)}.pips i.on{background:var(--ink)}.pips i.x{border-color:var(--bad);background:var(--bad)}
+#pnum{display:block;color:var(--ink);font-weight:600}
+#pnum+.note,.parts:has(#pnum)+.note{display:none}
 .note{font-size:14px;color:var(--mut)}
 .mnav{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 16px}.mnav i{width:10px}.mq{font:inherit;font-size:14px;min-width:38px;min-height:38px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--mut);cursor:pointer;position:relative}.mq.an{background:var(--plane);color:var(--ink);font-weight:700}.mq.on{border:2px solid var(--ink);color:var(--ink)}.mq.fl::after{content:'⚑';position:absolute;top:-7px;right:-3px;font-size:13px;color:var(--bad)}.mq:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .mw{font:inherit;min-height:170px;margin-top:10px}.note.mk{margin:10px 0 0}.mans{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:12px}.mpt{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.mpt input{width:20px;height:20px;flex:none;margin:2px 0 0}ul.mpts,ul.mpast{list-style:none;padding:0}.mpts li{padding:3px 0}.mpast li{display:flex;justify-content:space-between;max-width:260px;padding:3px 0}
@@ -227,7 +229,7 @@ body:has(#v-learn.running:not([hidden])) footer{display:none}
 .cc .when{font-size:14px}.cc .when b{white-space:nowrap}.cc .ft{margin-top:auto;display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut)}
 .cc .ubar{margin-top:2px}.cc .tag{font-size:12px;color:var(--acc)}
 .dtime{font-weight:400;font-size:.85em;opacity:.6;margin-left:4px}
-</style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>#hh::after{content:" · v1.5.0";opacity:.65;font-weight:500}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Japanese"><meta name="theme-color" content="#c8372d"><script>const OFFLINE_APP=1,APP_VER="v1.5.0 \u00b7 1 Jan 2027";if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{const sw=navigator.serviceWorker,ver=()=>{if(sw.controller)sw.controller.postMessage('ver')};sw.addEventListener('message',e=>{if(e.data&&e.data.ver&&e.data.ver!=='ja-c89d8e27ed'&&window.jaUpdateReady)jaUpdateReady()});sw.addEventListener('controllerchange',ver);ver();const ask=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill')).catch(()=>{});ask();document.addEventListener('visibilitychange',()=>{if(!document.hidden){reg.update().catch(()=>{});ask();ver()}})}))</script><script src="gistsync.js?v=ja-c89d8e27ed"></script>
+</style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>#hh::after{content:" · v1.5.1";opacity:.65;font-weight:500}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Japanese"><meta name="theme-color" content="#c8372d"><script>const OFFLINE_APP=1,APP_VER="v1.5.1 \u00b7 1 Jan 2027";if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{const sw=navigator.serviceWorker,ver=()=>{if(sw.controller)sw.controller.postMessage('ver')};sw.addEventListener('message',e=>{if(e.data&&e.data.ver&&e.data.ver!=='ja-d0b834d9fc'&&window.jaUpdateReady)jaUpdateReady()});sw.addEventListener('controllerchange',ver);ver();const ask=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill')).catch(()=>{});ask();document.addEventListener('visibilitychange',()=>{if(!document.hidden){reg.update().catch(()=>{});ask();ver()}})}))</script><script src="gistsync.js?v=ja-d0b834d9fc"></script>
 <style>:root{--acc:light-dark(#b8321f,#f0806a);--acc2:light-dark(#f0c2b8,#5e2c24);--hi:light-dark(#b8321f,#f0806a)}.btn.go{background:#b8321f;border-color:#b8321f;color:#fff}</style></head><body>
 <header><h1 id="hh">Exam trainers</h1>
 <div class="meta conly"><span id="countdown"></span><span>XP today <b id="xpday">0</b></span></div>
@@ -269,6 +271,6 @@ body:has(#v-learn.running:not([hidden])) footer{display:none}
 <div id="io" hidden style="width:100%"></div></footer>
 
 <style>#t-courses{display:none!important}</style>
-<script>const CODEV='?v=ja-c89d8e27ed';const COURSES=[{"id": "japanese", "code": "Japanese", "name": "English → Japanese, all four skills", "what": "Goal", "exam": null, "pace": "Self-paced · no deadline", "key": "japanese-ma-v1", "ivl": 1, "doc": "progress/japanese", "file": "courses/japanese.js", "total": 451}];const SOLO=1;</script>
-<script src="hub.js?v=ja-c89d8e27ed"></script>
+<script>const CODEV='?v=ja-d0b834d9fc';const COURSES=[{"id": "japanese", "code": "Japanese", "name": "English → Japanese, all four skills", "what": "Goal", "exam": null, "pace": "Self-paced · no deadline", "key": "japanese-ma-v1", "ivl": 1, "doc": "progress/japanese", "file": "courses/japanese.js", "total": 451}];const SOLO=1;</script>
+<script src="hub.js?v=ja-d0b834d9fc"></script>
 </body></html>

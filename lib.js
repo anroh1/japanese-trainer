@@ -46,7 +46,7 @@ function prodNear(q,raw){if(!prodIsLat(raw))return false;const w=s=>String(s).tr
 // A typed number, or NaN if it can't be read. The question's own unit after it is fine ("540 s"); a comma is a thousands comma only in front of three digits, else a decimal point ("1,5").
 // ("5,40" used to be read as 540 and "1,5" as 15: 1 Jan 2027.)
 const unitOf=s=>String(s??'').replace(/<[^>]+>/g,'').normalize('NFKC').replace(/[\s\u200b\u00a0]/g,'').replace(/^[^\d]*[\d.,]+(e[-+]?\d+|×10[-−+\d]*)?/i,'').replace(/\.$/,'').replace(/ohms?$/i,'Ω').replace(/^u(?=[A-ZΩs])/,'μ');
-function decOf(q,s){s=s.replace(/^\+?-(?=\.|\d)/,'-').replace(/^(-?)([1-9]\d{0,2}(?:,\d{3})+)(?=$|[^\d,])/,(m,a,b)=>a+b.replace(/,/g,'')).replace(/^([-+]?\d*),(\d+)(?![\d,])/,'$1.$2').replace(/[×x*·]10\^?(?=[-+]?\d)/i,'e');
+function decOf(q,s){s=s.replace(/^\+?-(?=\.|\d)/,'-').replace(/^(-?)([1-9]\d{0,2}(?:,\d{3})+)(?=$|[^\d,])/,(m,a,b)=>a+b.replace(/,/g,'')).replace(/^([-+]?\d*),(\d+)(?![\d,])/,'$1.$2').replace(/[×x*·]10\^?(?=[-+]?\d)/i,'e').replace(/e10(?:\^(?=[-+]?\d)|(?=[-+]\d))/i,'e');   // 5e10-2 and 5e10^-2 can only mean 5 × 10⁻²
   const m=/^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(.*)$/i.exec(s);if(!m)return NaN;return !m[2]||unitOf(q.show)&&unitOf('1'+m[2])===unitOf(q.show)?+m[1]:NaN}
 const normNum=raw=>String(raw??'').normalize('NFKC').replace(/^\s*[¥£€$]/,'').replace(/[−–—]/g,'-').replace(/[\s_\u200b\u00a0]/g,'').replace(/\.$/,'');
 // typed with a number in it, but not readable as one (another unit, a fraction): the page says so and doesn't mark it
@@ -79,7 +79,17 @@ const precOf=q=>q.kind!=='dec'?'':q.dp!=null?q.dp+' d.p.':q.tol?(n=>n?n+' s.f.':
 // numbers and bold parts blanked out; the build finds them (precompute.js, WHOLE). One answer that happens to be whole keeps its hint, so the hint gives nothing away.
 const kindKey=(q,p)=>{const w=s=>String(s||'').replace(/<svg[\s\S]*?<\/svg>/g,'').replace(/<b>[^<]*<\/b>/g,'#').replace(/<[^>]+>/g,'').replace(/[-−+]?\d[\d.,]*/g,'#').replace(/\s+/g,' ');let h=7;for(const c of w(q.q)+'|'+(p===q?'':w(p.label)))h=h*31+c.charCodeAt(0)|0;return h};
 const hintOf=(q,p=q)=>WHOLE&&Number.isInteger(p.ans)&&WHOLE.has(kindKey(q,p))?'':precOf(p);
+// how to type a power of ten, shown before answering, only where the question is about them: it has one in it, or the answer is very small or large (user, 1 Jan 2027)
+const EG_NUM='e.g. 0.03 or 3e-2',egOf=q=>{const P=(q.kind==='multi'?q.parts:[q]).filter(p=>p.kind==='dec');return P.length&&!/e\.g\./.test(q.q)&&(/10<sup>/.test(q.q)||P.some(p=>p.ans&&(Math.abs(p.ans)<.001||Math.abs(p.ans)>=1e9)))?EG_NUM:''};
 const precSaid=s=>/\bs\.f\.|\bd\.p\.|decimal place|significant fig/i.test(s||'');
+// The rounding a part asks for on screen: its hint, or the question's (or the part label's) own words.
+const askPrec=(q,p=q)=>{const t=p===q?[q.q]:[p.label,q.q],w=p.dp==null||p!==q?t.find(precSaid):null;if(!w)return hintOf(q,p);const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(w);return m?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):''};
+// More digits typed than asked for (10.62 under "3 s.f."): the page asks for the rounding before it marks, whether the value is right or not, so it gives nothing away. Fewer digits are fine (11 for 11.0).
+function overLong(q,raw,p=q){if(q.kind==='multi'&&p===q){for(let i=0;i<q.parts.length;i++){const r=overLong(q,(raw||[])[i],q.parts[i]);if(r)return {...r,i}}return null}
+  if(p.kind!=='dec')return null;const h=askPrec(q,p),k=parseInt(h);if(!k)return null;const s=normNum(raw);if(Number.isNaN(decOf(p,s)))return null;
+  const n=s.replace(/^[-+]/,'').replace(/^([1-9]\d{0,2}(?:,\d{3})+)(?=$|[^\d,])/,m=>m.replace(/,/g,'')).replace(',','.'),x=/^\d*\.?\d*/.exec(n)[0];
+  if(/d/.test(h)&&/^(e|[×x*·]10)/i.test(n.slice(x.length)))return null;
+  const d=/d/.test(h)?(x.split('.')[1]||'').length:(x.includes('.')?x.replace('.',''):x.replace(/0+$/,'')).replace(/^0+/,'').length;return d>k?{i:0,h}:null}
 
 // The answer shown is rounded as the hint (or the question's own words) asks, and so is the last line of the working that gives it.
 // The rest of the working is fitSteps' job. Rounded from the true answer, not from the shown one, so nothing is rounded twice.

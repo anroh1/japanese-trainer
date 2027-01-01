@@ -3028,7 +3028,7 @@ const vesc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const vplain=h=>{const d=document.createElement('div');d.innerHTML=String(h??'');d.querySelectorAll('rt,.rom').forEach(x=>x.remove());return d.textContent.replace(/\s+/g,' ').trim()};
 document.head.insertAdjacentHTML('beforeend',`<style>
 .vxa{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 2px}.vxa .btn{min-height:44px}.vxa .btn.on{outline:2px solid var(--hi);animation:vxp 1s infinite}
-@keyframes vxp{50%{opacity:.6}}.vxlock .opt{pointer-events:none;border-style:dashed}.vxlock [data-a=check],.vxlock [data-a=rcheck],.vxlock [data-a=xcheck],.vxlock [data-a=dcheck],.vxlock [data-a=qnext]{display:none}.vxsaid{margin:6px 0}.vxsaid .m{font-size:1.1em}
+@keyframes vxp{50%{opacity:.6}}.vxlock .opt{pointer-events:none;border-style:dashed}.vxlock [data-a=check],.vxlock [data-a=rcheck],.vxlock [data-a=xcheck],.vxlock [data-a=dcheck],.vxlock .go[data-a=qnext],.vxlock .go[data-a=qsub]{display:none}.vxsaid{margin:6px 0}.vxsaid .m{font-size:1.1em}
 #vxdlg{width:min(980px,96vw);max-height:94vh;border:1px solid var(--line);border-radius:12px;background:var(--bg,#15171c);color:inherit;padding:16px}
 #vxdlg::backdrop{background:#000a}#vxdlg h3{margin:.2em 0 .5em}.vxtop{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .vxtopics{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}.vxtopics .btn.on,#vxdlg [data-vg].on{outline:2px solid var(--hi)}
@@ -3101,7 +3101,7 @@ function vxListen(btn){const c=curQ();if(!c||!c.q._vx)return;const {q}=c,{tg,lim
     const ms=Math.round((heardAt||performance.now())-t0);
     q.vo={ok:m.ok&&!late,said:m.s,late,ms,match:m.ok};
     const now=btn.closest('.stp.now')||document.querySelector('#run');
-    const b=now&&now.querySelector('[data-a=check],[data-a=rcheck],[data-a=xcheck],[data-a=dcheck],[data-a=qnext]');if(b)b.click()};
+    const b=now&&now.querySelector('[data-a=check],[data-a=rcheck],[data-a=xcheck],[data-a=dcheck],[data-a=qnext],.go[data-a=qsub]');if(b)b.click()};
   r.onspeechstart=()=>{if(!heardAt)heardAt=performance.now()};
   r.onresult=e=>{if(!heardAt)heardAt=performance.now();const res=e.results[e.results.length-1];note.textContent='Heard: '+res[0].transcript;got=[...res].map(a=>a.transcript);
     if(res.isFinal)finish(got,!!(lim&&heardAt-t0>lim))};
