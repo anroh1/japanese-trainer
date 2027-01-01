@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Japanese Trainer</title>
-<meta name="claude:search" content="An adaptive Japanese course for English speakers, starting from zero: kana, 151 kanji, grammar, reading, writing, listening and speaking, taught with short lessons, spaced reviews and quizzes. Words and sentences have audio, and stroke order can be watched and traced. Similar to Duolingo or Math Academy."><link rel="preload" as="script" href="lib.js?v=ja-15fe74328e"><link rel="preload" as="script" href="courses/japanese.js?v=ja-15fe74328e"><link rel="preload" as="script" href="engine.js?v=ja-15fe74328e">
+<meta name="claude:search" content="An adaptive Japanese course for English speakers, starting from zero: kana, 151 kanji, grammar, reading, writing, listening and speaking, taught with short lessons, spaced reviews and quizzes. Words and sentences have audio, and stroke order can be watched and traced. Similar to Duolingo or Math Academy."><link rel="preload" as="script" href="lib.js?v=ja-c89d8e27ed"><link rel="preload" as="script" href="courses/japanese.js?v=ja-c89d8e27ed"><link rel="preload" as="script" href="engine.js?v=ja-c89d8e27ed">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap" rel="preload" as="style" id="fonts">
 <style>
@@ -108,9 +108,9 @@ table.tt{width:auto;font-family:"JetBrains Mono",monospace}table.tt td,table.tt 
 .ex{background:var(--plane);border-radius:8px;padding:14px 16px;margin:10px 0}
 .ex ol,.fb ol{margin:.3em 0;padding-left:1.3em}.ex li,.fb li{margin:.2em 0}
 .q{font-size:17px;margin:6px 0 12px}
-input[type=text]{font:16px "JetBrains Mono",monospace;padding:10px 12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:min(320px,100%)}
+input[type=text],input[type=number]{font:16px "JetBrains Mono",monospace;padding:10px 12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;width:min(320px,100%)}
 #in0{margin-bottom:12px}
-input[type=text]:focus{outline:none;border-color:var(--acc)}
+input[type=text]:focus,input[type=number]:focus{outline:none;border-color:var(--acc)}
 .card>.row:last-child{margin-top:18px}.card>.note{margin:4px 0 10px}
 .parts{display:grid;gap:10px;margin:6px 0 12px}.parts label{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .opts{display:grid;gap:8px;margin:6px 0 12px}
@@ -172,22 +172,23 @@ main#v-learn{max-width:1120px}
 .ma.running{grid-template-columns:minmax(0,860px);justify-content:center}.ma.running .side{display:none}
 
 .scard{border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:12px}
-.scard.center{text-align:center}.scard .cap{display:block;text-transform:uppercase;letter-spacing:.07em;font-size:12px;color:var(--mut);margin-bottom:4px}
-.ctitle{letter-spacing:.04em;font-size:14px}a.pct{color:var(--ink);text-decoration:none}a.pct:hover{box-shadow:0 0 0 2px var(--acc)}.pct{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:var(--plane);font-weight:700;font-size:14px;flex:none}
+/* one XP card with thin dividers, as on Math Academy's Learn page (user, 1 Jan 2027) */.xpc{padding:0;text-align:center}.xpc section{padding:14px 16px}.xpc section+section{border-top:1px solid var(--line)}.tday{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mut);white-space:nowrap}.tday .tbar{flex:1;margin:4px 0}.scard .cap{display:block;text-transform:uppercase;letter-spacing:.07em;font-size:12px;color:var(--mut);margin-bottom:4px}
+.ctitle{letter-spacing:.04em;font-size:14px}a.pct{color:var(--ink);text-decoration:none}a.pct:hover{box-shadow:0 0 0 2px var(--acc)}.pct{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:conic-gradient(var(--acc) var(--p,0%),var(--plane) 0);font-weight:700;font-size:14px;flex:none}.pct span{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--bg)}.cwhen{margin:6px 0 2px}.cwhen b{color:var(--ink)}
 .big{font-size:26px}
 .act4{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}.act4 div b{display:block;font-size:20px}.act4 span{font-size:11px;color:var(--mut)}
-.heatwrap{margin-top:6px}.hm{display:grid;grid-template-columns:repeat(7,15px);gap:3px;font-size:10px;color:var(--mut);white-space:nowrap}
-.heat{display:grid;grid-template-columns:repeat(7,15px);gap:3px}.hw{display:grid;gap:3px}
+.heatwrap{margin-top:6px}.hm{display:grid;justify-content:center;grid-template-columns:repeat(7,15px);gap:3px;font-size:10px;color:var(--mut);white-space:nowrap}
+.heat{display:grid;justify-content:center;grid-template-columns:repeat(7,15px);gap:3px}.hw{display:grid;gap:3px}
 .heat i,.hl i{display:block;aspect-ratio:1;border-radius:2px;background:var(--plane)}
-.hl{display:flex;gap:3px;align-items:center;justify-content:flex-end;font-size:10px;color:var(--mut);margin-top:6px}.hl i{width:10px}
+.hl{display:flex;gap:3px;align-items:center;justify-content:center;font-size:10px;color:var(--mut);margin-top:6px}.hl i{width:10px}
 i.h1{background:#b7e4c0}i.h2{background:#6fcf87}i.h3{background:#2ea44f}i.h4{background:#1b7a35}i.hf{background:transparent;outline:1px solid var(--plane);outline-offset:-1px}i.hx{outline:2px solid var(--acc);outline-offset:-2px}
 /* phones: course title and heat map above the lessons, the XP totals under Optional, then Completed */
-@media(max-width:860px){.ma{grid-template-columns:minmax(0,1fr);gap:12px}.side{display:contents}.side .scard{order:2;margin:0}.side .scard:nth-child(-n+2){order:-1}
-.side .scard:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center}.side .scard:nth-child(2)>b{grid-column:1/-1}.side .act4{grid-template-columns:1fr 1fr;margin:0}.side .heatwrap{margin:0}
+@media(max-width:860px){.ma{grid-template-columns:minmax(0,1fr);gap:12px}.side{display:contents}.side .scard{order:2;margin:0}.side .scard:first-child{order:-1}
+
 .ma>.col{display:contents}.col>div{min-width:0}.col>div:empty{display:none}#hist{order:3}}
 .tbar{height:12px;background:var(--plane);border-radius:2px;margin:8px 0 4px;overflow:hidden}.tbar i{display:block;height:100%;background:var(--acc)}
-.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;height:90px;margin-top:10px;align-items:end}
-.week div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px}.week i{display:block;width:60%;min-height:2px;background:var(--acc2);border-radius:2px 2px 0 0}.week i.now{background:var(--acc)}.week span{font-size:10px;color:var(--mut)}
+.wkc{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;margin-top:14px;font-size:11px;color:var(--mut)}.wky{display:flex;flex-direction:column;justify-content:space-between;text-align:right;line-height:1;margin:-5px 0}.wkd{grid-column:2;display:grid;grid-template-columns:repeat(7,1fr)}
+.week{display:grid;grid-template-columns:repeat(7,1fr);height:96px;background:linear-gradient(var(--plane),var(--plane)) 0 0/100% 1px no-repeat,linear-gradient(var(--plane),var(--plane)) 0 50%/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 100%/100% 1px no-repeat}
+.week div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.week i{width:56%;background:var(--acc2);border-radius:3px 3px 0 0}.week i.now{background:var(--acc)}
 .task{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin-bottom:10px;cursor:pointer}
 .task:hover:not([disabled]){border-color:var(--acc)}.task:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.task[disabled]{opacity:.5;cursor:default}
 .task.rec{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
@@ -226,7 +227,7 @@ body:has(#v-learn.running:not([hidden])) footer{display:none}
 .cc .when{font-size:14px}.cc .when b{white-space:nowrap}.cc .ft{margin-top:auto;display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut)}
 .cc .ubar{margin-top:2px}.cc .tag{font-size:12px;color:var(--acc)}
 .dtime{font-weight:400;font-size:.85em;opacity:.6;margin-left:4px}
-</style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>#hh::after{content:" · v1.4.15";opacity:.65;font-weight:500}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Japanese"><meta name="theme-color" content="#c8372d"><script>const OFFLINE_APP=1,APP_VER="v1.4.15 \u00b7 1 Jan 2027";if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{const sw=navigator.serviceWorker,ver=()=>{if(sw.controller)sw.controller.postMessage('ver')};sw.addEventListener('message',e=>{if(e.data&&e.data.ver&&e.data.ver!=='ja-15fe74328e'&&window.jaUpdateReady)jaUpdateReady()});sw.addEventListener('controllerchange',ver);ver();const ask=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill')).catch(()=>{});ask();document.addEventListener('visibilitychange',()=>{if(!document.hidden){reg.update().catch(()=>{});ask();ver()}})}))</script><script src="gistsync.js?v=ja-15fe74328e"></script>
+</style><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>#hh::after{content:" · v1.5.0";opacity:.65;font-weight:500}</style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Japanese"><meta name="theme-color" content="#c8372d"><script>const OFFLINE_APP=1,APP_VER="v1.5.0 \u00b7 1 Jan 2027";if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{const sw=navigator.serviceWorker,ver=()=>{if(sw.controller)sw.controller.postMessage('ver')};sw.addEventListener('message',e=>{if(e.data&&e.data.ver&&e.data.ver!=='ja-c89d8e27ed'&&window.jaUpdateReady)jaUpdateReady()});sw.addEventListener('controllerchange',ver);ver();const ask=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('fill')).catch(()=>{});ask();document.addEventListener('visibilitychange',()=>{if(!document.hidden){reg.update().catch(()=>{});ask();ver()}})}))</script><script src="gistsync.js?v=ja-c89d8e27ed"></script>
 <style>:root{--acc:light-dark(#b8321f,#f0806a);--acc2:light-dark(#f0c2b8,#5e2c24);--hi:light-dark(#b8321f,#f0806a)}.btn.go{background:#b8321f;border-color:#b8321f;color:#fff}</style></head><body>
 <header><h1 id="hh">Exam trainers</h1>
 <div class="meta conly"><span id="countdown"></span><span>XP today <b id="xpday">0</b></span></div>
@@ -268,6 +269,6 @@ body:has(#v-learn.running:not([hidden])) footer{display:none}
 <div id="io" hidden style="width:100%"></div></footer>
 
 <style>#t-courses{display:none!important}</style>
-<script>const CODEV='?v=ja-15fe74328e';const COURSES=[{"id": "japanese", "code": "Japanese", "name": "English → Japanese, all four skills", "what": "Goal", "exam": null, "pace": "Self-paced · no deadline", "key": "japanese-ma-v1", "ivl": 1, "doc": "progress/japanese", "file": "courses/japanese.js", "total": 451}];const SOLO=1;</script>
-<script src="hub.js?v=ja-15fe74328e"></script>
+<script>const CODEV='?v=ja-c89d8e27ed';const COURSES=[{"id": "japanese", "code": "Japanese", "name": "English → Japanese, all four skills", "what": "Goal", "exam": null, "pace": "Self-paced · no deadline", "key": "japanese-ma-v1", "ivl": 1, "doc": "progress/japanese", "file": "courses/japanese.js", "total": 451}];const SOLO=1;</script>
+<script src="hub.js?v=ja-c89d8e27ed"></script>
 </body></html>

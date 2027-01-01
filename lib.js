@@ -12,14 +12,14 @@ const inv=s=>s.replace(/./g,c=>c==='1'?'0':'1');
 const fF=hz=>hz>=1e6?`${+(hz/1e6).toFixed(4)} MHz`:hz>=1e3?`${+(hz/1e3).toFixed(4)} kHz`:`${+hz.toFixed(4)} Hz`;
 const grid=rows=>`<pre>${rows.map(([l,v])=>l.padEnd(7)+v.split('').join(' ')).join('\n')}</pre>`;
 
-const num=(q,ans,steps,o={})=>showPrec({q,kind:'dec',ans,steps,show:String(o.showAs??(o.dp!=null&&!Number.isInteger(ans)?(r=>Math.abs(r-ans)<1e-9?+r:r)((+ans).toFixed(o.dp)):ans)),...o},q);
+const num=(q,ans,steps,o={})=>fitSteps(showPrec({q,kind:'dec',ans,steps,show:String(o.showAs??(o.dp!=null&&!Number.isInteger(ans)?(r=>Math.abs(r-ans)<1e-9?+r:r)((+ans).toFixed(o.dp)):ans)),...o},q));
 const bits=(q,ans,steps,o={})=>({q,kind:'bin',ans,steps,show:ans,...o});
 const hexq=(q,ans,steps,o={})=>({q,kind:'hex',ans,steps,show:'0x'+ans,...o});
 const txt=(q,ans,steps,o={})=>({q,kind:'txt',ans,steps,show:ans,...o});
 const mcq=(q,c,wrong,steps,o={})=>{const ch=shuf([c,...wrong]);return {q,kind:'mcq',ch,ans:ch.indexOf(c),steps,show:c,...o}};
 const bank=items=>()=>{const it=pick(items);return mcq(it[0],it[1],it[2],[it[3]])};
 const P=(label,kind,ans,o={})=>({label,kind,ans,show:kind==='hex'?'0x'+ans:String(ans),...o});
-const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts:parts=parts.map(p=>{const n=showPrec({...p,steps},q+' '+(p.label||''),q);steps=n.steps;return {...n,steps:p.steps}}),steps,show:parts.map(p=>p.label+' '+p.show).join('   '),...o});
+const multi=(q,parts,steps,o={})=>fitSteps({q,kind:'multi',parts:parts=parts.map(p=>{const n=showPrec({...p,steps},q+' '+(p.label||''),q);steps=n.steps;return {...n,steps:p.steps}}),steps,show:parts.map(p=>p.label+' '+p.show).join('   '),...o});
 
 // Produced answers (lang.js lgProd): typed in the script or in romanised letters. Accents, vowel length and doubled letters are forgiven;
 // lgProd only makes such a question when no wrong option would then pass as the answer. Plain data only, so a paused task can be saved.
@@ -82,7 +82,7 @@ const hintOf=(q,p=q)=>WHOLE&&Number.isInteger(p.ans)&&WHOLE.has(kindKey(q,p))?''
 const precSaid=s=>/\bs\.f\.|\bd\.p\.|decimal place|significant fig/i.test(s||'');
 
 // The answer shown is rounded as the hint (or the question's own words) asks, and so is the last line of the working that gives it.
-// Earlier lines keep their extra digits. Rounded from the true answer, not from the shown one, so nothing is rounded twice.
+// The rest of the working is fitSteps' job. Rounded from the true answer, not from the shown one, so nothing is rounded twice.
 // Too few digits get their zeros (11 under "3 s.f." is shown as 11.0), except where no hint is shown (whole-number kinds) and for fractions.
 function showPrec(p,txt,of){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|d\.p\.|decimal places?|significant fig)/i.exec(txt||''),h=m&&p.dp==null?m[1]+(/^d/i.test(m[2])?' d.p.':' s.f.'):precOf(p),k=parseInt(h),x=/\d[\d,]*(\.\d+)?/.exec(p.show);
   if(!k||!x||x[0].includes(','))return p;   // 2,008.4 was written with commas by hand: leave it as it is
@@ -91,9 +91,34 @@ function showPrec(p,txt,of){if(p.kind!=='dec')return p;const m=/(\d+)\s*(s\.f\.|
   if(have===k||!dp&&have>k&&!old.includes('.')&&+(+old).toPrecision(k)===+old)return p;
   if(have<k&&(!s||/^\s*[/^√π]/.test(p.show.slice(x.index+old.length))||Math.abs(t-s)>.01*s||WHOLE&&Number.isInteger(p.ans)&&WHOLE.has(of==null?kindKey(p,p):kindKey({q:of},p))))return p;
   const r=dp?v.toFixed(k):v>=10**k?String(+v.toPrecision(k)):(z=>/e/.test(z)?String(+z):z)(v.toPrecision(k)),q={...p,show:p.show.replace(old,r)};
+  if(have>k&&!dp){q._r=[old,r];return q}
   if(Array.isArray(p.steps)){const re=new RegExp('(?<![\\d.])'+old.replace('.','\\.')+'(?![\\d]|\\.\\d|[^<]*>)','g'),i=p.steps.findLastIndex(z=>typeof z==='string'&&z.search(re)>=0);
     if(i>=0){const z=p.steps[i],ms=[...z.matchAll(re)].map(y=>y.index),at=ms.findLast(y=>/[=≈→:] ?[-−]?$/.test(z.slice(0,y)))??ms.pop();q.steps=p.steps.slice();q.steps[i]=z.slice(0,at)+r+z.slice(at+old.length)}}
   return q}
+
+// The whole working to the answer's s.f. (user, 1 Jan 2027: 0.001376 on one line, 0.00138 on the next). A calculated number is rounded wherever it stands, so it always
+// reads the same. If the sum as printed would then no longer give the result printed after it, the numbers going into it keep their digits, again everywhere.
+// Left alone: numbers from the question, constants, powers, and what goes into a function (sin, ln, log).
+const NUMRE=/(?<![\d.,A-Za-z])\d+(?:\.\d+)?(?![\d]|\.\d|,\d)/g,sfOf=s=>s.replace('.','').replace(/^0+/,'').length,FIXED=new Set(['273.15','298.15','0.7071','1.4142','3.1416','6.2832']);
+const sfTo=(s,k)=>{const z=(+s*(1+1e-12)).toPrecision(k);return /e/.test(z)?String(+z):z};
+function calc(s){let i=0;const t=s.match(/\d+\.?\d*|[-+*/^()]/g)||[],at=()=>{const x=t[i++];if(x==='('){const v=sum();i++;return v}if(x==='-')return -pw();return x===undefined?NaN:+x},
+  pw=()=>{const a=at();return t[i]==='^'?(i++,a**pw()):a},mul=()=>{let a=pw();while(t[i]==='*'||t[i]==='/')a=t[i++]==='*'?a*pw():a/pw();return a},sum=()=>{let a=mul();while(t[i]==='+'||t[i]==='-')a=t[i++]==='+'?a+mul():a-mul();return a};
+  const v=sum();return i>=t.length?v:NaN}
+// every "sum = number" in a line: [does it hold as printed (any power of ten apart, for mA and kΩ), the numbers going in]
+function sumsOf(z){const out=[];for(const y of z.replace(/(\d)<sup>\s*([-−]?\d+)\s*<\/sup>/g,'$1^($2)').replace(/<[^>]+>/g,' ').replace(/−/g,'-').replace(/×/g,'*').replace(/√(\d+)/g,(m,n,i,t)=>(/\d\s*$/.test(t.slice(0,i))?'*':'')+Math.sqrt(n).toFixed(9)).replace(/(\d)\s*π/g,'$1*3.14159265').replace(/π/g,'3.14159265').split(/[.;:,](?=\s|$)/)){
+  const g=y.split(/[=≈]/);for(let i=0;i+1<g.length;i++){const a=g[i].replace(/(\d)\s*[GMkmµnp]?(Ω|V|A|W|F|C|J|s|Hz|K)\b|(\d)\s*[kM]?Ω/g,'$1$3').replace(/^[\s\S]*[^-\d.+*/^()\s]/,'').trim(),m=/^\s*(-?\d+(?:\.\d+)?)(?:\s*\*\s*10\^\((-?\d+)\))?/.exec(g[i+1]);
+   if(!m||!/\d\s*[-+*/^)]/.test(a)||/^[*/^+)]/.test(a))continue;const v=Math.abs(calc(a)),w=Math.abs(+m[1]);if(!v||!w||!isFinite(v))continue;
+   const u=v*10**Math.round(Math.log10(w/v)),d=(m[1].split('.')[1]||'').length,half=.5*10**-d;
+   const whole=!d&&/0$/.test(m[1])?.5*10**(Math.ceil(Math.log10(w+.5))-3):half;out.push([Math.abs(u-w)<=Math.max(half,whole)*1.02,g[i]])}}return out}
+function fitSteps(q){const P=(q.parts||[q]).filter(p=>p.kind==='dec'),rs=P.map(p=>p._r).filter(Boolean);P.forEach(p=>delete p._r);
+  if(!P.length||!Array.isArray(q.steps))return q;const hs=P.map(precOf);const sh=hs.filter(h=>/s\.f/.test(h)),dps=hs.some(h=>/d\.p/.test(h));if(!sh.length)return q;
+  const k=Math.max(...sh.map(h=>parseInt(h))),own=new Map(rs),long=n=>!dps&&n.includes('.')&&sfOf(n)>k,ask=new Set(String(q.q).replace(/<[^>]+>/g,' ').match(/\d+(?:\.\d+)?/g)||[]);
+  const cut=z=>typeof z==='string'?z.split(/(<svg[\s\S]*?<\/svg>|<pre[\s\S]*?<\/pre>|<sup>[\s\S]*?<\/sup>|<[^>]+>)/):[z],all=q.steps.map(cut),keep=new Set([...ask,...FIXED,...P.flatMap((p,i)=>hs[i]==='exact'?p.show.match(/\d+\.\d+/g)||[]:[])]);
+  for(const z of q.steps)if(typeof z==='string')for(const m of z.replace(/<svg[\s\S]*?<\/svg>/g,'').matchAll(/<sup>([\s\S]*?)<\/sup>|(?:sin|cos|tan|ln|log(?:<sub>10<\/sub>)?)\s*\(([^()]*)\)/g))for(const n of (m[1]||m[2]||'').match(NUMRE)||[])keep.add(n);
+  const put=()=>all.map(a=>typeof a[0]!=='string'?a[0]:a.map((x,i)=>i%2?x:x.replace(NUMRE,n=>keep.has(n)?n:own.get(n)||(long(n)?sfTo(n,k):n))).join(''));
+  const before=q.steps.map(z=>typeof z==='string'?sumsOf(z.replace(/<svg[\s\S]*?<\/svg>/g,'')):[]);let out=put();
+  for(let t=0;t<6;t++){let more=0;out.forEach((z,i)=>{if(!before[i].length)return;sumsOf(z.replace(/<svg[\s\S]*?<\/svg>/g,'')).forEach(([ok],j)=>{const b=before[i][j];if(ok||!b||!b[0])return;const L=b[1].match(NUMRE)||[];for(const n of L)if(!keep.has(n)&&(own.has(n)||long(n))){keep.add(n);more=1}})});if(!more)break;out=put()}
+  return {...q,steps:out}}
 
 const VZ={};
 
