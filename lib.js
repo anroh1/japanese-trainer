@@ -24,7 +24,9 @@ const multi=(q,parts,steps,o={})=>({q,kind:'multi',parts:parts=parts.map(p=>{con
 // Produced answers (lang.js lgProd): typed in the script or in romanised letters. Accents, vowel length and doubled letters are forgiven;
 // lgProd only makes such a question when no wrong option would then pass as the answer. Plain data only, so a paused task can be saved.
 // Hindi's everyday spellings: यहां for यहाँ, खुश for ख़ुश (the dot on क ख ग ज फ and ँ/ं are interchangeable in ordinary writing; ड़ and ढ़ are different letters)
-const dvFold=s=>s.replace(/ँ/g,'ं').replace(/([कखगजफ])़/g,'$1').replace(/([ਖਗਜਫ])਼/g,'$1');
+// Hindi has two standard ways to write some words: हिन्दी/हिंदी, चाहिये/चाहिए, गयी/गई. Both count.
+const yeFold=s=>s.replace(/([गनािु])ये/g,'$1ए').replace(/([गनािु])यी/g,'$1ई');
+const dvFold=s=>yeFold(s).replace(/ङ्(?=[कखगघ])|ञ्(?=[चछजझ])|ण्(?=[टठडढ])|न्(?=[तथदध])|म्(?=[पफबभ])/g,'ं').replace(/ँ/g,'ं').replace(/([कखगजफ])़/g,'$1').replace(/([ਖਗਜਫ])਼/g,'$1');
 const prodNat=s=>dvFold(String(s??'').normalize('NFC')).replace(/[\s?!.,।;:'"“”‘’()\-–—…\u200b-\u200d]/g,'');
 const prodL1=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/g,'').replace(/a+/g,'a').replace(/ee|ii/g,'i').replace(/oo|uu/g,'u').replace(/w/g,'v').replace(/f/g,'ph').replace(/z/g,'j').replace(/chh/g,'ch').replace(/([b-df-hj-np-tv-z])\1/g,'$1').replace(/iy(?=[aeiou])/g,'i').replace(/([au])y(?=[ie])/g,'$1');
 const prodLat=s=>String(s??'').trim().split(/\s+/).map(prodL1).join('');
@@ -46,18 +48,22 @@ function prodNear(q,raw){if(!prodIsLat(raw))return false;const w=s=>String(s).tr
 const unitOf=s=>String(s??'').replace(/<[^>]+>/g,'').normalize('NFKC').replace(/[\s\u200b\u00a0]/g,'').replace(/^[^\d]*[\d.,]+(e[-+]?\d+|×10[-−+\d]*)?/i,'').replace(/\.$/,'').replace(/ohms?$/i,'Ω').replace(/^u(?=[A-ZΩs])/,'μ');
 function decOf(q,s){s=s.replace(/^\+?-(?=\.|\d)/,'-').replace(/^(-?)([1-9]\d{0,2}(?:,\d{3})+)(?=$|[^\d,])/,(m,a,b)=>a+b.replace(/,/g,'')).replace(/^([-+]?\d*),(\d+)(?![\d,])/,'$1.$2').replace(/[×x*·]10\^?(?=[-+]?\d)/i,'e');
   const m=/^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(.*)$/i.exec(s);if(!m)return NaN;return !m[2]||unitOf(q.show)&&unitOf('1'+m[2])===unitOf(q.show)?+m[1]:NaN}
-const normNum=raw=>String(raw??'').normalize('NFKC').replace(/[−–—]/g,'-').replace(/[\s_\u200b\u00a0]/g,'').replace(/\.$/,'');
+const normNum=raw=>String(raw??'').normalize('NFKC').replace(/^\s*[¥£€$]/,'').replace(/[−–—]/g,'-').replace(/[\s_\u200b\u00a0]/g,'').replace(/\.$/,'');
 // typed with a number in it, but not readable as one (another unit, a fraction): the page says so and doesn't mark it
 const unread=(q,raw)=>q.kind==='multi'?q.parts.findIndex((p,i)=>unread(p,(raw||[])[i])===0):q.kind==='dec'&&/\d/.test(raw??'')&&Number.isNaN(decOf(q,normNum(raw)))?0:-1;
 function ok1(q,raw){
   if(q.kind==='mcq')return raw!==''&&raw!=null&&Number(raw)===q.ans;
   if(q.kind==='txt'&&q.prod)return prodOk(q,raw);
-  if(q.kind==='txt'&&q.loose){const n=x=>String(x??'').normalize('NFC').replace(/[\s?!.,।'"\u200b-\u200d]/g,'');const m=n(q.ans).length>2?x=>dvFold(n(x)):n;return !!n(raw)&&[q.ans,...(q.alt||[])].some(a=>m(raw)===m(a))}
-  if(q.kind==='txt'&&q.exact)return String(raw??'').trim().replace(/^["']|["']$/g,'')===String(q.ans);
+  if(q.kind==='txt'&&q.loose){const n=x=>String(x??'').normalize('NFC').replace(/[\s?!.,।'"\u200b-\u200d]/g,'');const m=n(q.ans).length>2?x=>dvFold(n(x)):x=>yeFold(n(x));return !!n(raw)&&[q.ans,...(q.alt||[])].some(a=>m(raw)===m(a))}
+  if(q.kind==='txt'&&q.digits)return String(raw??'').normalize('NFKC').replace(/[\s\-‐-―−ー().]/g,'')===String(q.ans);   // a phone number, with or without its dash
+  if(q.kind==='txt'&&q.exact)return String(raw??'').trim().replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/^["']|["']$/g,'')===String(q.ans);
   let s=String(raw??'').trim().replace(/(₂|₁₆|₁₀)$/,'').normalize('NFKC').replace(/[−–—]/g,'-').replace(/[\s_\u200b\u00a0]/g,'').replace(/(₂|₁₆|₁₀|\((2|16|10)\))$/,'').replace(/\.$/,'');
   if(!s)return false;
   if(q.kind==='bin'){s=s.replace(/^0b/i,'').replace(/b$/i,'');if(!/^[01]+$/.test(s))return false;return q.w?s===q.ans:parseInt(s,2)===parseInt(q.ans,2)}
   if(q.kind==='hex'){s=s.replace(/^0x/i,'').replace(/h$/i,'');if(!/^[0-9a-f]+$/i.test(s))return false;return parseInt(s,16)===parseInt(q.ans,16)}
+  if(q.kind==='dec')s=s.replace(/^[¥£€$]/,'');
+  if(q.kind==='txt')s=s.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/^(["'])(.*)\1$/,(m,a,b)=>/^["']/.test(q.ans)?m:b);
+  if(q.kind==='txt'&&/^[A-Z]{1,8}$/.test(q.ans))s=s.replace(/,/g,'');   // "C, D" for CD
   if(q.kind==='txt')return s.toUpperCase()===String(q.ans).replace(/\s/g,'').toUpperCase();
   const v=decOf(q,s);if(Number.isNaN(v))return false;
   if(q.dp!=null)return Math.abs(v-q.ans)<=.5*10**-q.dp*(1+1e-6)+1e-12;

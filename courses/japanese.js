@@ -2643,7 +2643,7 @@ function lisKP(n,t,items,o={}){const gi=x=>mcq(sayQ([[jHash(x[0]).charCodeAt(0)%
 function dlgKP(n,t,items,o={}){const gi=x=>mcq(sayQ(x[0],x[1]),x[2],x[3],[jScript(x[0])],{gloss:x[0].map(l=>l[1]).join(' ')});return {n,t:X(t),items,gi,cover:1,g:()=>gi(pick(items)),...o}}
 function replyKP(n,t,items){const gi=x=>jq(`${say(x[0])}<div style="margin-top:6px">What do you say back?</div>`,x[1],x[2],[`They said: {${x[0]}}`,x[3]],{gloss:x[0]+' '+x[1],noProd:1});return {n,t:X(t),items,gi,cover:1,g:()=>gi(pick(items))}}
 // digits typed as heard
-function jt0(q,ans,steps){return txt(q,ans,steps,{exact:1,show:ans.slice(0,4)+'-'+ans.slice(4),ph:'8 digits'})}
+function jt0(q,ans,steps){return txt(q,ans,steps,{digits:1,show:ans.slice(0,4)+'-'+ans.slice(4),ph:'8 digits'})}
 function pitchPic(){const w=(x,l,a,b)=>`<g transform="translate(${x},0)"><path d="M20 ${a}L80 ${b}" stroke="var(--ink)" stroke-width="2.5" fill="none"/><circle cx="20" cy="${a}" r="6" fill="var(--ink)"/><circle cx="80" cy="${b}" r="6" fill="var(--ink)"/><text x="20" y="74" text-anchor="middle" font-size="13" fill="var(--ink)">${l[0]}</text><text x="80" y="74" text-anchor="middle" font-size="13" fill="var(--ink)">${l[1]}</text><text x="50" y="94" text-anchor="middle" font-size="12" fill="var(--mut)">${l[2]}</text></g>`;return `<svg viewBox="0 0 240 100" width="240" height="100" role="img" aria-label="Chopsticks starts high and falls. Bridge starts low and rises." style="max-width:100%;display:block;margin:10px 0">${w(5,['ha','shi','chopsticks'],18,48)}${w(130,['ha','shi','bridge'],48,18)}</svg>`}
 
 // ---------- 25 Dec 2026: more words (T11 to T14), kanji sets are in 50-read.js, speaking S8 to S10 ----------
@@ -3438,7 +3438,7 @@ function click(e){const b=e.target.closest('[data-st]');if(!b||!c)return;const a
     c.pick=x;c.done=true;const ok=x===c.q.a&&!c.w1;if(ok)c.ok++;c.res.push({ok,at:c.q.at});draw();return}
   if(a==='next'){stop();if(c.k+1>=c.qs.length){finish();return}const n=c.qs[c.k+1];if(c.mode==='go'&&c.pos<c.s.lines.length-1&&(n.at>c.pos||n.at<0)){c.q=null;listen(c.pos+1)}else{c.k++;ask()}return}
   if(a==='word'){const g=b.closest('.sx').querySelector('.stg');D.querySelectorAll('.stg').forEach(x=>{if(x!==g)x.textContent=''});const h=b.dataset.m;g.textContent=g.textContent===h?'':h;return}
-  if(a==='line'){const i=+b.dataset.i;mark(i);play(i,i,null,()=>mark(-1),()=>mark(-1));return}
+  if(a==='line'){const i=+b.dataset.i,al=D.querySelector('[data-st=all]');c.on=false;if(al)al.textContent='▶ Play all';mark(i);play(i,i,null,()=>mark(-1),()=>mark(-1));return}
   if(a==='all'){if(c.on){stop();c.on=false;mark(-1);b.textContent='▶ Play all';return}c.on=true;b.textContent='Stop';const off=()=>{c.on=false;mark(-1);b.textContent='▶ Play all'};play(0,c.s.lines.length-1,mark,off,off);return}
   if(a==='en'){c.en=!c.en;b.textContent=c.en?'Hide English':'Show English';b.setAttribute('aria-pressed',c.en);D.querySelectorAll('.stln .sx>.note:last-child').forEach(x=>x.hidden=!c.en)}}
 function mark(i){if(D)D.querySelectorAll('.stln').forEach(x=>x.classList.toggle('now',+x.dataset.l===i))}
@@ -3541,7 +3541,8 @@ const keep=()=>{try{p?localStorage.setItem(PK(),JSON.stringify(p)):localStorage.
 function stop(){run++;A.onerror=null;A.pause()}
 function play(i,fail){stop();const me=run,no=e=>{if(me!==run||e&&e.name==='AbortError')return;stop();fail&&fail()};A.onended=null;jaUrl(mnClip(i)).then(u=>{if(me!==run)return;A.src=u;A.defaultPlaybackRate=A.playbackRate=1;A.onerror=()=>no();return A.play()}).catch(no)}
 function hear(){const q=p.qs[p.i],i=item(q.id);plays++;play(i,()=>{plays=Math.max(0,plays-1);bad=true;draw()});const b=D.querySelector('[data-mn=play]');if(b&&plays>1)b.disabled=true}
-function step(){sel=null;plays=0;bad=false;while(p.i<p.qs.length&&!item(p.qs[p.i].id))p.i++;keep();if(p.i>=p.qs.length){const r=mnFinish(p);p=null;keep();if(typeof header==='function')header();show(r);return}
+let stepAt=0;
+function step(){sel=null;stepAt=Date.now();plays=0;bad=false;while(p.i<p.qs.length&&!item(p.qs[p.i].id))p.i++;keep();if(p.i>=p.qs.length){const r=mnFinish(p);p=null;keep();if(typeof header==='function')header();show(r);return}
   sel=p.qs[p.i].y==='arr'?[]:null;view='q';draw();if(p.qs[p.i].k==='l')hear()}
 const NAME={l:'Listening',r:'Reading',p:'Producing'};
 function draw(){let h='';
@@ -3573,6 +3574,7 @@ function click(e){const b=e.target.closest('[data-mn]');if(!b)return;const a=b.d
   if(a==='say'){play(item(b.dataset.id));return}
   if(!p||view!=='q')return;const q=p.qs[p.i];
   if(a==='play'){if(plays<2){bad=false;hear()}return}
+  if((a==='skip'||a==='next')&&Date.now()-stepAt<400)return;   // the second half of a double tap
   if(a==='skip'){stop();q.skip=1;p.i++;step();foc();return}
   if(a==='opt'){sel=q.ch[+b.dataset.j];D.querySelectorAll('.opt').forEach(x=>x.setAttribute('aria-pressed',x===b));D.querySelector('[data-mn=next]').disabled=false;return}
   if(a==='on'||a==='off'){if(a==='on')sel.push(+b.dataset.j);else sel.splice(+b.dataset.n,1);keepTop=true;draw();keepTop=false;return}

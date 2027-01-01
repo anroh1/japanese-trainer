@@ -101,7 +101,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 // and flow down to the simpler skills it contains. At 1 the skill is placed.
 // Conditional completion (TMAW ch. 30): a skill placed without a direct written answer of its own (credit that flowed down from a harder
 // skill, or multiple choice) is only conditionally complete. Its first review comes sooner, and one missed review sends it back to a lesson.
-function placeOut(id,cond){const s=st(id);s.st='learned';s.rep=1;s.mem=cond?.6:.75;s.cond=cond?1:0;s.last=Date.now();s.speed=s.speed||1;s.ev=0;addLog('diag',id,1,XP.diag)}
+function placeOut(id,cond){const s=st(id);s.st='learned';s.rep=1;s.mem=cond?.6:.75;s.cond=cond?1:0;s.last=s.ex=Date.now();s.speed=s.speed||1;s.ev=0;addLog('diag',id,1,XP.diag)}
 function evidence(id,w,firm){const hit=[[id,w],...Object.entries(FLOW[id]||{}).map(([e,x])=>[e,x*w])],out=[];
   for(const [e,v] of hit){if(learned(e)||v<=0)continue;const s=st(e);s.ev=Math.min(1,(s.ev||0)+v);s.evAt=Date.now();if(s.ev>=.999){placeOut(e,!(firm&&e===id));out.push(e)}}return out}
 
@@ -113,7 +113,7 @@ function rep(id,raw,quality){const s=st(id),t=Date.now(),mn=memNow(id,t),failed=
   for(const [e,w] of Object.entries(failed?(UP[id]||{}):(FLOW[id]||{}))){const z=S.t[e];if(z&&z.st==='learned'&&z.speed)z.speed=clamp(z.speed+(tgt-z.speed)*.1*w,.5,2)} // right answers vouch for the simpler skills inside, misses count against the harder ones built on it
   const was=s.rep;s.rep=Math.max(0,s.rep+sp*decay**failed*d);
   if(prodHeld(id))s.rep=Math.min(s.rep,Math.max(was,PROD_REP));   // held back, but never set back by a pass
-  s.mem=failed?failMem(s):memAfter(mn,raw);s.last=t;s.st='learned'; // a pass always leaves memory above the review line, more for a stronger pass
+  s.mem=failed?failMem(s):memAfter(mn,raw);s.last=s.ex=t;s.st='learned'; // a pass always leaves memory above the review line, more for a stronger pass
   if(!failed)flowDown(id,raw>0?raw:0,t);else flowUp(id,t)}
 // implicit credit: the explicit update scaled by the encompassing weight w, so a full encompassing (w=1) is a full repetition and partial ones fade.
 // Discounted when early (high memory); topics with speed < 1 get none and are reviewed explicitly.
@@ -121,9 +121,9 @@ function rep(id,raw,quality){const s=st(id),t=Date.now(),mn=memNow(id,t),failed=
 const FAIL_DAYS=1,failMem=s=>.5*2**Math.min(.585,FAIL_DAYS/ivlOf(s));
 const memAfter=(mn,raw)=>Math.min(1,Math.max(mn+raw,.5+.5*raw));
 const implicitMem=(mn,raw,w)=>mn+w*Math.max(0,memAfter(mn,raw)-mn);
-function flowDown(id,raw,t){for(const [e,w] of Object.entries(FLOW[id])){const z=S.t[e];if(!z||z.st!=='learned'||(z.speed||1)<1||z.cond)continue;const mn=memNow(e,t);const d=w*raw*clamp((1-mn)/.5,0,1),was=z.rep;z.rep+=(z.speed||1)*d;if(prodHeld(e))z.rep=Math.min(z.rep,Math.max(was,PROD_REP));z.mem=implicitMem(mn,raw,w);z.last=t}}
-const unmaster=s=>{s.cond=0;s.st='new';s.rep=0;s.mem=0;s.ev=0;s.pd=[];delete s.iq;s.last=s.demoted=Date.now();s.rfail=0};
-function flowUp(id,t){for(const [p,w] of Object.entries(UP[id]||{})){const z=S.t[p];if(!z||z.st!=='learned')continue;z.rep=Math.max(0,z.rep-.5*w*(z.speed||1));z.mem=memNow(p,t)*(1-.5*w);z.last=t}}   // the gap shrinks too: lower memory alone would earn the next pass full credit
+function flowDown(id,raw,t){for(const [e,w] of Object.entries(FLOW[id])){const z=S.t[e];if(!z||z.st!=='learned'||(z.speed||1)<1||z.cond)continue;const mn=memNow(e,t);const d=w*raw*clamp((1-mn)/.5,0,1),was=z.rep;z.rep+=(z.speed||1)*d;if(prodHeld(e))z.rep=Math.min(z.rep,Math.max(was,PROD_REP));z.mem=implicitMem(mn,raw,w);z.ex??=z.last;z.last=t}}
+const unmaster=s=>{s.cond=0;s.st='new';s.rep=0;s.mem=0;s.ev=0;s.pd=[];delete s.iq;s.last=s.ex=s.demoted=Date.now();s.rfail=0};
+function flowUp(id,t){for(const [p,w] of Object.entries(UP[id]||{})){const z=S.t[p];if(!z||z.st!=='learned')continue;z.rep=Math.max(0,z.rep-.5*w*(z.speed||1));z.mem=memNow(p,t)*(1-.5*w);z.ex??=z.last;z.last=t}}   // the gap shrinks too: lower memory alone would earn the next pass full credit
 // XP: the ONE place amounts live. Task cards show these and the awards pay them, so they can't drift apart.
 const QUIZ_N=8;  // questions in a normal quiz (its card shows XP.quizQ per question; a mock test pays XP.mockQ)
 const XP={lessonDone:3,wordsDone:1,lessonPart:2,reviewQ:1,review:5,quizQ:1,mockQ:2,diag:1,perfect:1,rush:3};
@@ -143,6 +143,7 @@ function logFrom(x){return x&&x.log&&x.log.length>=500?x.log[0].t:0}
 const dxMax=(a,b)=>!a?b:!b?a:b[1]>a[1]||(b[1]===a[1]&&b[0]>a[0])?b:a;
 function daySum(L){const m={};let k,a=1,b=0;for(const l of L){if(!(l.t>=a&&l.t<b)){k=dk(l.t);a=dayT(k);b=a+828e5}const x=m[k]||(m[k]=[0,0]);x[0]+=l.xp||0;x[1]++}return m}
 function dayFix(s,from){const m=daySum(s.log);const c=from?dayT(dk(from)):-1;s.dx=s.dx||{};
+  for(const k in s.dx)if(!m[k]&&dayT(k)>c&&[-1,1].some(d=>m[dk(dayT(k)+(d*24+12)*HR)]))delete s.dx[k];   // the same entries filed under the next day by another time zone
   for(const k in m)s.dx[k]=dayT(k)>c?m[k]:dxMax(s.dx[k],m[k]);return s}
 function addLog(k,id,ok,xp){S.log.push({t:Date.now(),k,id,ok,xp});const d=dk(Date.now());const x=(S.dx=S.dx||{})[d]||[0,0];S.dx[d]=[x[0]+xp,x[1]+1];dayFix(S,logFrom(S));if(S.log.length>500)S.log.splice(0,S.log.length-500);S.xp+=xp}
 
@@ -278,8 +279,9 @@ function merge(a,b){const R=Math.max(a?.reset||0,b?.reset||0);a=sinceReset(a,R);
   const [nw,ol]=(a.updated>=b.updated)?[a,b]:[b,a],o=normalize(copyS(nw));
   for(const [id,x] of Object.entries(ol.t||{})){if(!TOP[id])continue;const y=o.t[id];
     const rank=z=>z?(z.st==='learned'?2:z.st==='failed'?1:0):-1;
-    const dem=(z,w)=>!!(z&&z.demoted&&z.demoted!==w?.demoted&&z.demoted>=(w?.last||0));   // the same un-mastering on both sides decides nothing
-    if(!y||dem(x,y)||(!dem(y,x)&&(rank(x)>rank(y)||(rank(x)===rank(y)&&((x.last||0)>(y.last||0)||((x.last||0)===(y.last||0)&&(x.evAt||0)>(y.evAt||0)))))))o.t[id]=JSON.parse(JSON.stringify(x))}
+    const at=z=>z?.ex??z?.last??0;   // when the topic itself was last worked on: credit from other topics moves `last` but must not beat a real review on the other device
+    const dem=(z,w)=>!!(z&&z.demoted&&z.demoted!==w?.demoted&&z.demoted>=at(w));   // the same un-mastering on both sides decides nothing
+    if(!y||dem(x,y)||(!dem(y,x)&&(rank(x)>rank(y)||(rank(x)===rank(y)&&(at(x)>at(y)||(at(x)===at(y)&&((x.last||0)>(y.last||0)||((x.last||0)===(y.last||0)&&(x.evAt||0)>(y.evAt||0)))))))))o.t[id]=JSON.parse(JSON.stringify(x))}
   {const o1={...(a.st||{})};for(const [k,v] of Object.entries(b.st||{})){const u=o1[k];o1[k]=u?{...((u.t||0)>=(v.t||0)?u:v),ok:Math.max(u.ok||0,v.ok||0),n:Math.max(u.n||0,v.n||0),...(u.rt||v.rt?{rt:Math.max(u.rt||0,v.rt||0)}:{})}:v}o.st=o1}  // listening stories: every one either device heard
   const seen=new Set,lg=[];for(const l of [...(a.log||[]),...(b.log||[])]){const k=l.t+'|'+l.k+'|'+l.id;if(!seen.has(k)){seen.add(k);lg.push(l)}}
   lg.sort((x,y)=>x.t-y.t);o.log=lg;
@@ -347,7 +349,7 @@ function taskList(){const t=Date.now();NT=nextTask();if(NT.type==='quiz')return 
   const lastS=S.recent[S.recent.length-1],ni=id=>TOP[id].s===lastS?1:0;
   const les=T.filter(x=>offer(x.id)).map(x=>({type:'lesson',id:x.id,at:openedAt(x.id),o:DEPTH[x.id],cu:catchUp(x.id)}))
     .sort((a,b)=>a.cu-b.cu||a.at-b.at||ni(a.id)-ni(b.id)||CORE[b.id]-CORE[a.id]||a.o-b.o);
-  const going=lpOpen().map(([id,x])=>({...les.find(l=>l.id===id),go:x.c})).filter(l=>l.id);   // unfinished lessons are always listed, first
+  const going=lpOpen().map(([id,x])=>({...(les.find(l=>l.id===id)||(open1(id)?{type:'lesson',id,at:openedAt(id),o:DEPTH[id],cu:catchUp(id)}:{})),go:x.c})).filter(l=>l.id);   // unfinished lessons are always listed, first
   if(!SECT)les.splice(0,les.length,...gravSort(les));
   if(SECT&&les.length){const sx=l=>SECT[TOP[l.id].s],near=[...new Set(les.filter(l=>!TOP[l.id].rec).map(sx))].sort((a,b)=>a-b).slice(0,2),sheet=les.filter(l=>TOP[l.id].rec).sort((a,b)=>sx(b)-sx(a)).slice(0,1);
     const keep=[...les.filter(l=>!TOP[l.id].rec&&near.includes(sx(l))),...sheet].sort((a,b)=>LATER.has(a.id)-LATER.has(b.id)||sx(a)-sx(b)||T.indexOf(TOP[a.id])-T.indexOf(TOP[b.id])),far=les.filter(l=>GRAV.has(l.id)&&!keep.includes(l)),all=gravSort([...keep,...far]);les.splice(0,les.length,...all.filter(l=>!LATER.has(l.id)),...all.filter(l=>LATER.has(l.id)))}
@@ -413,7 +415,7 @@ function qBlock(q,i){let h=`<div class="q">${q.q}</div>`;const pr=q.kind==='mult
   else h+=`<input type="text" id="in0" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" writingsuggestions="false" aria-label="Your answer" placeholder="${q.ph??(q.kind==='bin'?'binary':q.kind==='hex'?'hex':q.kind==='txt'?'answer':'number')}">${pq?` <span class="note">numbers only · ${pq}</span>`:''}`;
   return h}
 const blankMulti=(q,v)=>q.kind==='multi'&&!v.some(x=>String(x).trim());
-function readAns(q){if(q.kind==='mcq'){if(q.vo)return q.vo.ok?String(q.ans):'-1';const b=document.querySelector('.opt[aria-pressed=true]');return b?b.dataset.j:''}if(q.kind==='multi')return q.parts.map((_,j)=>$('#in'+j).value);return $('#in0').value}
+function readAns(q){if(q.kind==='mcq'){if(q.vo)return q.vo.ok?String(q.ans):'-1';const b=document.querySelector('.opt[aria-pressed=true]');return b?b.dataset.j:''}if(q.kind==='multi')return q.parts.map((_,j)=>$('#in'+j).value);return $('#in0').value.trim()}
 const stepsHTML=s=>`<ol>${s.map(x=>`<li>${x}</li>`).join('')}</ol>`;
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const yours=(q,raw)=>{if(raw==null)return null;if(q.kind==='mcq')return q.vo&&String(raw)==='-1'?'(spoken) '+(q.vo.said||'nothing heard'):raw===''?'':q.ch[+raw]??'';if(Array.isArray(raw))return raw.map((v,i)=>q.parts[i].label+' '+(v||'—')).join('   ');return raw};
@@ -574,7 +576,7 @@ function flowScroll(){const c=cur;if(!c||(c.type!=='lesson'&&c.type!=='review'))
 
 {const _r=render;render=function(){clearViz();_r();mountViz();shownAt=Date.now();if(dirty&&!tries&&!writing&&db&&db.merges&&!inTask())later(500)}}   // a task just ended: send it now
 function quizSummary(){const c=cur,n=c.res.filter(Boolean).length;return `<div class="card"><h3 style="margin-top:0">${c.label||'Quiz'}: ${n} / ${c.items.length}</h3><p class="note">${c.timeout?'Time ran out. ':''}Each missed topic now has a review queued. </p>${((f,L)=>L.filter(i=>!c.res[i]).map(f).join('')+(n?`<details class="pst"><summary>${n} right</summary>${L.filter(i=>c.res[i]).map(f).join('')}</details>`:''))(i=>{const it=c.items[i];return `<div class="card"><div class="top"><span>${i+1}. ${TOP[it.id].n}</span></div><div class="q">${it.q.q}</div>${fbHTML(it.q,{ok:c.res[i]},(c.raw||[])[i]??'',it.id)}</div>`},[...c.items.keys()])}<button class="btn go" data-a="done">Done</button></div>`}
-function clockTick(){const e=$('#clock');if(!e||!cur||cur.type!=='quiz')return;const l=cur.end-Date.now();if(l<=0){cur.timeout=true;finishQuiz();return}e.textContent=`${Math.floor(l/6e4)}:${String(Math.floor(l%6e4/1e3)).padStart(2,'0')}`}
+function clockTick(){const e=$('#clock');if(!e||!cur||cur.type!=='quiz')return;if(document.hidden)return;const l=cur.end-Date.now();if(l<=0){cur.timeout=true;finishQuiz();return}e.textContent=`${Math.floor(l/6e4)}:${String(Math.floor(l%6e4/1e3)).padStart(2,'0')}`}
 
 // draw a question not yet shown in this lesson/review/placement; once a small bank runs out, at least avoid the last one
 // Two questions test the same item when they share q.it (set by a builder), have the same text, or each names the other's
@@ -613,7 +615,7 @@ function prodDone(c){if(!c.pr||c.prX)return;const s=st(c.id),d=dayKey(Date.now()
 // Retrieve first, hint second: the first letter of a gap appears only after a try that didn't match (which may be another good word) or an empty Check. Right after that counts, but not as a clean production.
 const cueOn=q=>{if(q.cue&&!q._cue){q._cue=1;q.q=q.q.replaceAll('<span class="cl" hidden>','<span class="cl">')}return q};
 function cueUp(q,raw){if(!q.cue||q._cue)return false;cueOn(q);document.querySelectorAll('#run .stp.now .cl').forEach(e=>{e.hidden=false});let n=$('#pnear');if(!n){$('#in0').insertAdjacentHTML('afterend','<span class="note" id="pnear" role="status"></span>');n=$('#pnear')}const bad=raw?prodWrong(q,raw):[];n.textContent=bad.length?` Check ${bad.join(' and ')}. The rest is right.`:' Try again: it starts with the letter shown.';$('#in0').focus();return true}
-const ASKS=new Set(['check','rcheck','dcheck','xcheck','qnext']);
+const ASKS=new Set(['check','rcheck','dcheck','xcheck','qnext','plgo']);
 function cantRead(c){const q=c.type==='quiz'?c.items[c.i]?.q:c.type==='review'?c.qs[c.i]:c.q;if(!q||c.fb||c.done)return false;const j=unread(q,readAns(q));if(j<0)return false;const i=$('#in'+j);if(!i)return false;
   if(!$('#pnum')){i.insertAdjacentHTML('afterend','<span class="note" id="pnum" role="status"> A plain number, please: no fractions or other units.</span>')}i.focus();return true}
 function askAgain(q,raw){if(!q.prod)return false;if(q._near||!prodNear(q,raw))return cueUp(q,raw);q._near=1;let n=$('#pnear');if(!n){$('#in0').insertAdjacentHTML('afterend','<span class="note" id="pnear" role="status"></span>');n=$('#pnear')}n.textContent=' '+prodMsg(q,raw);$('#in0').focus();return true}
@@ -674,6 +676,8 @@ function lpBack2(k){const x=lpWas(k);if(!x)return false;const c=x.c,off=Date.now
   cur=c.type==='diag'?mkDiag(c):c;if(k==='diag'&&learned(c.order[c.i])){cur.n++;diagNext();return true}if(k==='quiz'){clearInterval(tick);tick=setInterval(clockTick,1000)}render();return true}
 // the clock stops when the app is left, not at the last answer
 for(const [t,ev] of [[window,'pagehide'],[document,'visibilitychange']])t.addEventListener(ev,()=>{if(ev==='pagehide'||document.hidden)lpSave2(cur)});
+// the same when the app only went to the background and comes back without a reload (the mock exam runs on the real clock, like the exam)
+{let at=0,c0=null;document.addEventListener('visibilitychange',()=>{if(document.hidden){at=Date.now();c0=cur;return}if(at&&cur&&cur===c0&&cur.type!=='mock'){const off=Date.now()-at;for(const f of ['t0','tl','end'])if(cur[f])cur[f]+=off;shownAt+=off}at=0})}
 function lpDrop(id){const o=lpAll();if(o[id]){delete o[id];lpPut(o)}}
 // time away counts for nothing. The flag button only knows this session's questions, so it's tied to the question on screen again and left off the earlier ones
 function lpBack(id){const x=lpAll()[id];if(!lpOk(id,x))return false;const c=x.c;c.t0+=Date.now()-x.at;c.tl=Date.now();lastRaw=x.raw;c.hist=c.hist.map(h=>h.replace(/<div class="row fbx">[\s\S]*?<\/div>/g,''));
@@ -863,6 +867,7 @@ function diagEnd(){S.diag=1;lpDrop('*diag');save();const n=cur.placed;cur={type:
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,c=cur;
   if(a==='past'){const r=pastAll().find(x=>x.t===+b.dataset.pt);if(r&&(TOP[r.id]||!r.id)){cur={type:'past',rec:r,xp:+b.dataset.px||0,y:window.scrollY};render();window.scrollTo(0,0)}return}
   if(a==='opt'){document.querySelectorAll('.opt').forEach(o=>o.setAttribute('aria-pressed',o===b?'true':'false'));mkKeep();return}
+  if((a==='qskip'||a==='pldk'||a==='dknow')&&Date.now()-shownAt<400)return;   // a double tap would skip the next question unseen
   if(c&&ASKS.has(a)&&cantRead(c))return;if(a==='mock'){openMock();return}if(mkClick(a,b))return;if(a==='drill'){startDrill(+b.dataset.d);return}if(a==='phub'||a==='psec'){cur={type:'phub',sec:b.dataset.k||undefined};location.hash='learn';render();window.scrollTo(0,0);return}if(a==='xcheck'||a==='xnext'||a==='xagain'||a==='xstop'){drillAct(a);return}
   if(a==='task'){const t=b.dataset.t,id=b.dataset.id;if(t==='review')startReview(id);else if(t==='lesson')startLesson(id);else startQuiz();window.scrollTo(0,0);return}if(a==='diag'){startDiag();return}if(a==='place'){plStart();return}if(a==='plres'){cur={type:'plres'};render();window.scrollTo(0,0);return}if(a==='plfin'){cur={type:'place',n:0};plEnd();return}if(a==='skipdiag'){S.diag=1;save();render();return}
   if(a==='talk'||a==='flag'){const f=FBQ[+b.dataset.fi];if(!f)return;const r=qRec(cur?.type||'',f.id,f.q,f.raw);r.ctx=cur?.type==='mock'?'mock test':cur?.practice?'practice quiz':cur?.type||'';
@@ -1038,7 +1043,7 @@ window.addEventListener('hashchange',()=>{if(/^#(course|plan)$/.test(location.ha
 
 // ---------- import/export ----------
 $('#exp').addEventListener('click',async()=>{const j=JSON.stringify(S);try{await navigator.clipboard.writeText(j);syncMsg('Progress copied to the clipboard.')}catch(e){$('#io').hidden=false;$('#io').innerHTML='<p>Copy this:</p><textarea readonly></textarea>';$('#io textarea').value=j}});
-$('#imp').addEventListener('click',()=>{$('#io').hidden=false;$('#io').innerHTML='<p>Paste progress JSON, then press Load:</p><textarea id="impt"></textarea><div class="row"><button class="btn" id="impgo">Load</button></div>';$('#impgo').addEventListener('click',()=>{try{S=merge(S,normalize(JSON.parse($('#impt').value)));save();$('#io').hidden=true;cur=null;route();syncMsg('Progress imported and merged.')}catch(e){syncMsg('That isn\'t valid progress data.')}})});
+$('#imp').addEventListener('click',()=>{$('#io').hidden=false;$('#io').innerHTML='<p>Paste progress JSON, then press Load:</p><textarea id="impt"></textarea><div class="row"><button class="btn" id="impgo">Load</button></div>';$('#impgo').addEventListener('click',()=>{try{const x=JSON.parse($('#impt').value);if((S.reset||0)>(x.reset||0)){syncMsg('That copy is from before your last reset, so it can\'t be loaded.');return}S=merge(S,normalize(x));save();$('#io').hidden=true;cur=null;route();syncMsg('Progress imported and merged.')}catch(e){syncMsg('That isn\'t valid progress data.')}})});
 $('#reset').addEventListener('click',()=>{$('#io').hidden=false;$('#io').innerHTML='<p>Erase all your progress in <b>'+esc(MOD.header)+'</b> on every device? Your other courses aren\'t affected. This can\'t be undone.</p><div class="row"><button class="btn" id="rsgo">Erase this course</button><button class="btn ghost" id="rsno">Keep it</button></div>';$('#rsno').addEventListener('click',()=>{$('#io').hidden=true});$('#rsgo').addEventListener('click',()=>{const th=S.theme;S=fresh();S.theme=th;S.reset=Date.now();try{localStorage.removeItem(MK_KEY)}catch(e){}save();cur=null;$('#io').hidden=true;route()})});
 
 function applyTheme(){const d=S.theme!=='light';try{localStorage.setItem('trainer-hub-theme',d?'dark':'light')}catch(e){}document.documentElement.dataset.theme=d?'dark':'light';const b=$('#theme');b.textContent=d?'☀︎':'☾';b.setAttribute('aria-label',d?'Switch to light mode':'Switch to dark mode')}
